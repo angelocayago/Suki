@@ -55,6 +55,30 @@ class AccountVerificationGapClosureTest extends TestCase
         Mail::assertSent(AccountVerificationOtpMail::class, 1);
     }
 
+    public function test_registration_requires_consent_and_records_the_accepted_policy_versions(): void
+    {
+        Storage::fake('local');
+        \App\Models\Setting::query()->updateOrCreate(['key' => 'terms_of_service'], ['value' => 'Terms v1 text']);
+        \App\Models\Setting::query()->updateOrCreate(['key' => 'privacy_policy'], ['value' => 'Privacy v1 text']);
+
+        $this->post(route('register.submit'), $this->buyerPayload(['terms' => null]))->assertSessionHasErrors('terms');
+        $this->assertSame(0, User::query()->count());
+        $this->assertDatabaseCount('policy_acceptances', 0);
+
+        $this->post(route('register.submit'), $this->buyerPayload())->assertRedirect(route('verification.contact.show'));
+        $user = User::query()->where('email', 'new@example.com')->firstOrFail();
+        $rows = \App\Models\PolicyAcceptance::query()->where('user_id', $user->id)->get()->keyBy('policy');
+        $this->assertSame(['privacy-policy', 'terms-of-service'], $rows->keys()->sort()->values()->all());
+        $this->assertSame(hash('sha256', 'Terms v1 text'), $rows['terms-of-service']->version);
+        $this->assertSame(hash('sha256', 'Privacy v1 text'), $rows['privacy-policy']->version);
+        $this->assertSame('buyer_registration', $rows['terms-of-service']->context);
+        $this->assertNotNull($rows['terms-of-service']->accepted_at);
+
+        // An Admin edit to the policy text is a new version.
+        \App\Models\Setting::query()->where('key', 'terms_of_service')->update(['value' => 'Terms v2 text']);
+        $this->assertNotSame($rows['terms-of-service']->version, app(\App\Services\PolicyAcceptanceService::class)->version('terms-of-service'));
+    }
+
     public function test_case_insensitive_email_and_equivalent_phone_duplicates_are_blocked(): void
     {
         User::factory()->create(['email' => 'taken@example.com', 'phone' => '09171234567']);

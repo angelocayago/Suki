@@ -2954,6 +2954,7 @@ Route::post('/rider/apply', function (Request $request) {
 
         $role = Role::firstOrCreate(['name' => 'rider']);
         $user->roles()->syncWithoutDetaching([$role->id]);
+        app(\App\Services\PolicyAcceptanceService::class)->recordRegistration($user, 'rider_application');
 
         Application::create([
             'user_id' => $user->id,

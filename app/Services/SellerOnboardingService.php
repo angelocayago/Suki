@@ -52,6 +52,7 @@ class SellerOnboardingService
 
                 $role = Role::query()->firstOrCreate(['name' => 'seller']);
                 $user->roles()->syncWithoutDetaching([$role->id]);
+                app(\App\Services\PolicyAcceptanceService::class)->recordRegistration($user, 'seller_registration');
 
                 $address = $user->addresses()->create([
                     'label' => 'Business',

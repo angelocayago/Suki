@@ -55,6 +55,7 @@ class BuyerRegistrationController extends Controller
                     'is_suspended' => false, 'government_id' => $path, 'verification_required_at' => now(), 'password' => $data['password'],
                 ]);
                 $user->roles()->syncWithoutDetaching([Role::query()->firstOrCreate(['name' => 'buyer'])->id]);
+                app(\App\Services\PolicyAcceptanceService::class)->recordRegistration($user, 'buyer_registration');
                 $user->addresses()->create([
                     'label' => 'Home', 'recipient' => $name, 'phone' => $data['phone'], 'line1' => $data['street_address'],
                     'region' => $data['region'], 'region_code' => $data['region_code'], 'barangay' => $data['barangay'], 'barangay_code' => $data['barangay_code'], 'city' => $data['municipality'], 'city_municipality_code' => $data['city_municipality_code'], 'province' => $data['province'], 'province_code' => $data['province_code'],

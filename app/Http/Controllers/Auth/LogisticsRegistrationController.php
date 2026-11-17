@@ -44,6 +44,7 @@ class LogisticsRegistrationController extends Controller
                     'status'=>'pending','is_suspended'=>false,'verification_required_at'=>now(),'password'=>$data['password'],
                 ]);
                 $user->roles()->syncWithoutDetaching([Role::query()->firstOrCreate(['name'=>'logistics'])->id]);
+                app(\App\Services\PolicyAcceptanceService::class)->recordRegistration($user, 'logistics_registration');
                 LogisticsProvider::query()->create([
                     'user_id'=>$user->id,'name'=>$data['business_name'],'slug'=>Str::slug($data['business_name']).'-'.$user->id,
                     'status'=>'pending','contact_phone'=>$data['phone'],'address'=>$data['address'],
