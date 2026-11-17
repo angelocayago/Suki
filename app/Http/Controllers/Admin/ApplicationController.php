@@ -16,7 +16,8 @@ class ApplicationController extends Controller
     public function index(Request $request)
     {
 
-        $query = Application::with([
+        // Only registrations whose contacts are verified are reviewable.
+        $query = Application::withVerifiedApplicant()->with([
             'user',
             'user.sellers'
         ]);
@@ -55,21 +56,21 @@ class ApplicationController extends Controller
 
         $stats = [
 
-            'total' => Application::count(),
+            'total' => Application::withVerifiedApplicant()->count(),
 
-            'pending' => Application::where(
+            'pending' => Application::withVerifiedApplicant()->where(
                 'status',
                 'pending'
             )->count(),
 
 
-            'approved' => Application::where(
+            'approved' => Application::withVerifiedApplicant()->where(
                 'status',
                 'approved'
             )->count(),
 
 
-            'rejected' => Application::where(
+            'rejected' => Application::withVerifiedApplicant()->where(
                 'status',
                 'rejected'
             )->count(),
