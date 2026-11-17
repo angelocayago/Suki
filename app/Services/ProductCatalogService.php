@@ -171,7 +171,7 @@ class ProductCatalogService
             $primary = $product->variants()->create($this->variantAttributes($data, $product));
             $this->syncVariantImage($primary, $data['variant_image'] ?? null, false, $uploads);
             $this->saveAdditionalVariants($product, $data['variants'] ?? [], $uploads);
-            $this->storeImages($product, $data['images'] ?? [], $data['image_colors'] ?? []);
+            $this->storeImages($product, $data['images'] ?? [], $data['image_colors'] ?? [], $uploads);
             $this->syncVideo($product, $data['video'] ?? null, false);
             $this->moderation->recordInitialSubmission($product, $seller->owner);
 
@@ -214,11 +214,12 @@ class ProductCatalogService
 
             $this->saveAdditionalVariants($product, $data['variants'] ?? [], $uploads);
 
-            $this->storeImages($product, $data['images'] ?? [], $data['image_colors'] ?? []);
+            $removedImages = $this->removeImages($product, $data['remove_images'] ?? []);
+            $this->storeImages($product, $data['images'] ?? [], $data['image_colors'] ?? [], $uploads);
             $this->syncVideo($product, $data['video'] ?? null, $removeVideo);
 
             $fresh = $product->fresh(['category', 'images', 'variants', 'seller']);
-            if ($hasNewImages || $hasNewVideo || $removeVideo || $before !== $this->materialFingerprint($fresh)) {
+            if ($hasNewImages || $removedImages > 0 || $hasNewVideo || $removeVideo || $before !== $this->materialFingerprint($fresh)) {
                 $this->moderation->returnToPendingAfterMaterialEdit($fresh, $fresh->seller->owner);
                 $fresh = $fresh->fresh(['category', 'images', 'variants']);
             }
@@ -276,6 +277,9 @@ class ProductCatalogService
             'sold' => (int) ($product->order_items_sum_quantity ?? 0),
             'image' => $this->thumbnail($product),
             'images' => $product->images->map(fn ($image) => $this->imageUrl($image->path))->all(),
+            'image_records' => $product->images->sortBy(fn ($image) => [$image->position, $image->id])->values()->map(fn ($image) => [
+                'id' => $image->id, 'url' => $this->imageUrl($image->path), 'color' => $image->color,
+            ])->all(),
             'video' => $this->imageUrl($product->video_path),
             'video_mime' => $product->video_mime,
             'created_at' => $product->created_at?->toDateTimeString(),
@@ -485,7 +489,7 @@ class ProductCatalogService
         } catch (\Throwable $error) {
             foreach ($uploads as $path) {
                 // A failing after-commit callback must not delete committed media.
-                if (! ProductVariant::withTrashed()->where('image_path', $path)->exists()) Storage::disk('public')->delete($path);
+                if (! ProductVariant::withTrashed()->where('image_path', $path)->exists() && ! ProductImage::query()->where('path', $path)->exists()) Storage::disk('public')->delete($path);
             }
             throw $error;
         }
@@ -512,16 +516,44 @@ class ProductCatalogService
         }
     }
 
-    private function storeImages(Product $product, array $images, array $imageColors = []): void
+    /**
+     * Removes saved gallery photos of this product only. Files are deleted after
+     * commit and only from this product's own media directory.
+     */
+    private function removeImages(Product $product, array $ids): int
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) return 0;
+        $rows = ProductImage::query()->where('product_id', $product->id)->whereIn('id', $ids)->lockForUpdate()->get();
+        foreach ($rows as $row) {
+            $path = (string) $row->path;
+            $row->delete();
+            if (Str::startsWith($path, 'products/'.$product->id.'/') && ! str_contains($path, '..') && ! str_contains($path, chr(92))
+                && ! ProductImage::query()->where('path', $path)->exists()) {
+                DB::afterCommit(fn () => Storage::disk('public')->delete($path));
+            }
+        }
+
+        return $rows->count();
+    }
+
+    private function storeImages(Product $product, array $images, array $imageColors = [], ?array &$uploads = null): void
     {
         foreach ($images as $key => $image) {
             if (! $image instanceof UploadedFile) {
                 continue;
             }
 
+            $path = $image->store('products/'.$product->id, 'public');
+            if (is_string($path) && $path !== '' && is_array($uploads)) $uploads[] = $path;
+            // Never record a gallery row that points at a file that was not written.
+            if (! is_string($path) || $path === '' || ! Storage::disk('public')->exists($path)) {
+                throw new \RuntimeException('Product image storage failed.');
+            }
+
             ProductImage::create([
                 'product_id' => $product->id,
-                'path' => $image->store('products/'.$product->id, 'public'),
+                'path' => $path,
                 'color' => filled($imageColors[$key] ?? null) ? trim((string) $imageColors[$key]) : null,
                 'position' => (int) $product->images()->max('position') + 1,
             ]);

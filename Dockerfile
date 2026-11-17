@@ -77,4 +77,8 @@ RUN sed -ri 's!Listen 80!Listen 10000!g' /etc/apache2/ports.conf \
 
 EXPOSE 10000
 
-CMD ["apache2-foreground"]
+# Prepares the public media folder and public/storage link, then runs Apache.
+COPY docker/start.sh /usr/local/bin/suki-start
+RUN sed -i 's/\r$//' /usr/local/bin/suki-start && chmod +x /usr/local/bin/suki-start
+
+CMD ["/usr/local/bin/suki-start"]

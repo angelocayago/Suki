@@ -265,6 +265,71 @@ class SellerProductFormsTest extends TestCase
         $this->assertSame($linkedId,$order->items()->orderByDesc('id')->first()->product_variant_id);
     }
 
+    public function test_gallery_photos_persist_display_and_can_be_removed_only_by_their_owner(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $png = fn (string $name) => \Illuminate\Http\UploadedFile::fake()->createWithContent($name, base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='));
+        $payload = $this->universal([], ['name' => 'Gallery Product']);
+        $payload['images'] = [$png('front.png'), $png('back.png')];
+        $this->post(route('seller.products.store'), $payload)->assertSessionHasNoErrors();
+        $product = Product::with('images')->sole();
+        $this->assertCount(2, $product->images);
+        foreach ($product->images as $image) {
+            $this->assertStringStartsWith('products/'.$product->id.'/', $image->path);
+            \Illuminate\Support\Facades\Storage::disk('public')->assertExists($image->path);
+        }
+        [$keep, $drop] = [$product->images[0], $product->images[1]];
+
+        // Saved photos render with a working URL and a per-photo Remove control.
+        $this->get(route('seller.products.edit', $product))->assertOk()
+            ->assertSee(\Illuminate\Support\Facades\Storage::disk('public')->url($keep->path), false)
+            ->assertSee('name="remove_images[]" value="'.$drop->id.'"', false);
+
+        // A photo row from another product (e.g. a foreign seller's) is never touched.
+        DB::table('products')->insert(['id' => 900, 'seller_id' => 202, 'category_id' => 5, 'name' => 'Foreign', 'slug' => 'foreign-900', 'description' => 'x', 'is_active' => 1, 'moderation_status' => 'APPROVED']);
+        \Illuminate\Support\Facades\Storage::disk('public')->put('products/900/foreign.png', 'foreign');
+        $foreignId = DB::table('product_images')->insertGetId(['product_id' => 900, 'path' => 'products/900/foreign.png', 'position' => 1]);
+
+        DB::table('products')->where('id', $product->id)->update(['moderation_status' => 'APPROVED']);
+        $edit = $this->payload(['name' => 'Gallery Product', 'description' => $product->description, 'remove_images' => [$drop->id, $foreignId]]);
+        $this->put(route('seller.products.update', $product), $edit)->assertSessionHasNoErrors()->assertRedirect(route('seller.products'));
+
+        $this->assertDatabaseMissing('product_images', ['id' => $drop->id]);
+        $this->assertDatabaseHas('product_images', ['id' => $keep->id]);
+        $this->assertDatabaseHas('product_images', ['id' => $foreignId]);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($drop->path);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($keep->path);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists('products/900/foreign.png');
+        // Removing a photo is a material change and returns the product to moderation.
+        $this->assertSame(ProductModerationStatus::Pending->value, DB::table('products')->where('id', $product->id)->value('moderation_status'));
+
+        // A saved row whose file is gone is labelled instead of rendering a broken image.
+        \Illuminate\Support\Facades\Storage::disk('public')->delete($keep->path);
+        $this->get(route('seller.products.edit', $product))->assertOk()->assertSee('File missing — remove it and upload a replacement');
+    }
+
+    public function test_disguised_or_unsafe_media_is_rejected(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $payload = $this->universal([], ['name' => 'Disguised Upload']);
+        // A real upload (fake() reports MIME from the filename, not the content).
+        $disguised = tempnam(sys_get_temp_dir(), 'suki-disguised');
+        file_put_contents($disguised, '<?php echo "not an image";');
+        $payload['images'] = [new \Illuminate\Http\UploadedFile($disguised, 'photo.png', 'image/png', null, true)];
+        $this->from(route('seller.products.create'))->post(route('seller.products.store'), $payload)->assertSessionHasErrors('images.0');
+        @unlink($disguised);
+        $this->assertSame(0, DB::table('product_images')->count());
+        $this->assertSame([], \Illuminate\Support\Facades\Storage::disk('public')->allFiles());
+
+        $media = app(\App\Services\ProductMediaService::class);
+        \Illuminate\Support\Facades\Storage::disk('public')->put('products/1/ok.png', 'x');
+        $this->assertTrue($media->usablePath('products/1/ok.png'));
+        foreach (['../.env', 'products/../../.env', '/etc/passwd', 'https://evil.example/x.png', '//evil.example/x.png', 'products\\1\\ok.png', "products/1/ok.png\0", 'products/1/missing.png'] as $unsafe) {
+            $this->assertFalse($media->usablePath($unsafe), $unsafe);
+            $this->assertNull($media->url($unsafe), $unsafe);
+        }
+    }
+
     private function product(int $id, int $seller=101, bool $active=true, string $moderation='APPROVED', int $category=2): void
     {
         DB::table('products')->insert(['id'=>$id,'seller_id'=>$seller,'category_id'=>$category,'name'=>($seller===101?'Owned':'FOREIGN').' Product '.$id,'slug'=>'product-'.$id,'description'=>'Saved description','is_active'=>$active,'moderation_status'=>$moderation,'created_at'=>'2026-11-01 04:00:00','updated_at'=>'2026-11-01 04:00:00']);

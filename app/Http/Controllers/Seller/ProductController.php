@@ -195,6 +195,9 @@ class ProductController extends Controller
             'shipping_options' => ['prohibited'],
             'images' => ['nullable', 'array', 'max:20'],
             'images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            // Saved gallery photos to remove; only IDs belonging to this product are honored.
+            'remove_images' => [$product ? 'nullable' : 'prohibited', 'array', 'max:50'],
+            'remove_images.*' => ['integer', 'distinct'],
             'image_colors' => ['nullable', 'array', 'max:20'],
             'image_colors.*' => ['nullable', 'string', 'max:100'],
             'video' => ['nullable', 'file', 'mimes:mp4,webm', 'mimetypes:video/mp4,video/webm', 'max:25600'],

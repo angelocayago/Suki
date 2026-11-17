@@ -73,13 +73,21 @@
         <section class="spf-card" aria-labelledby="photosHeading">
             <h3 id="photosHeading">Product Photos</h3>
             <p>Upload up to 20 JPG, PNG or WebP images per save, up to 4 MB each. The first saved image is the cover.</p>
-            @if($editing && !empty($item['images']))
+            @if($editing && !empty($item['image_records']))
                 <div class="spf-photos" aria-label="Saved photos">
-                    @foreach($item['images'] as $index => $image)
-                        <figure><img src="{{ $image }}" alt="Saved product photo {{ $index + 1 }}" loading="lazy"><figcaption>{{ ($imageColors[$index] ?? null) ?: 'All colors' }}</figcaption></figure>
+                    @foreach($item['image_records'] as $index => $image)
+                        <figure>
+                            @if($image['url'])
+                                <img src="{{ $image['url'] }}" alt="Saved product photo {{ $index + 1 }}" loading="lazy">
+                            @else
+                                <div role="img" aria-label="Saved product photo {{ $index + 1 }} is missing" style="display:flex;align-items:center;justify-content:center;min-height:6rem;padding:.5rem;border:1px dashed #b91c1c;color:#b91c1c;font-size:.8rem;text-align:center">File missing — remove it and upload a replacement</div>
+                            @endif
+                            <figcaption>{{ $image['color'] ?: 'All colors' }}</figcaption>
+                            <label style="display:flex;gap:.35rem;align-items:center;font-size:.8rem"><input type="checkbox" name="remove_images[]" value="{{ $image['id'] }}" @checked(in_array((string) $image['id'], array_map('strval', (array) old('remove_images', [])), true))> Remove</label>
+                        </figure>
                     @endforeach
                 </div>
-                <p>Saved photos and their color associations are retained. New photos are appended.</p>
+                <p>Saved photos are kept unless you tick Remove. New photos are appended. Products need at least one working photo to appear in the shop.</p>
             @endif
             <label for="images" class="spf-upload">Add Images<input id="images" type="file" name="images[]" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="photo-help imageUploadStatus"></label>
             <p id="photo-help">Selecting files replaces the pending selection. Choose files again after a validation error.</p>
