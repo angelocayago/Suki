@@ -14,8 +14,11 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function (): void {
+            // Names are namespaced so the mobile API never collides with web
+            // route names (collisions made `php artisan route:cache` fail).
             \Illuminate\Support\Facades\Route::middleware('api')
                 ->prefix('api/v1')
+                ->name('api.v1.')
                 ->group(base_path('routes/api_v1.php'));
         },
     )

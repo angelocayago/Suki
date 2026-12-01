@@ -792,24 +792,69 @@ Seller ID
 
 
 
+@php
+    $portal = request()->routeIs('superadmin.*') ? 'superadmin' : 'admin';
+    $pendingRequests = $categoryRows->where('status', 'pending');
+@endphp
 <div class="mt-5 rounded-2xl border border-[#DCE5E0] bg-white p-6 shadow-sm">
-    <h2 class="text-xl font-bold text-[#173F35]">Assigned Product Category</h2>
-    <p class="mt-1 text-sm text-gray-500">Choose one root category. The seller may list within this category and its active subcategories. The legacy compatibility assignment is synchronized automatically.</p>
+    <h2 class="text-xl font-bold text-[#173F35]">Store Categories</h2>
+    <p class="mt-1 text-sm text-gray-500">One seller account can sell in up to {{ \App\Services\SellerCategoryRequestService::MAX_ROOTS }} main categories. Products must use a subcategory of an approved main category.</p>
 
-    <form method="POST" action="{{ route('admin.sellers.allowed-categories.update', $seller) }}" class="mt-5">
+    @if($pendingRequests->isNotEmpty())
+        <div class="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4">
+            <h3 class="flex items-center gap-2 text-sm font-bold text-amber-900"><i data-lucide="clock" class="h-4 w-4" aria-hidden="true"></i> Pending requests</h3>
+            <ul class="mt-3 space-y-3">
+                @foreach($pendingRequests as $row)
+                    @php $requested = $categories->firstWhere('id', $row->category_id); @endphp
+                    <li class="rounded-lg bg-white p-3 text-sm shadow-sm">
+                        <p class="font-semibold text-[#173F35]">{{ $requested?->name ?? 'Category #'.$row->category_id }}</p>
+                        @if($row->request_note)<p class="mt-1 text-gray-600">“{{ $row->request_note }}”</p>@endif
+                        <div class="mt-3 flex flex-wrap gap-2">
+                            <form method="POST" action="{{ route($portal.'.sellers.category-requests.approve', [$seller, $row->category_id]) }}">
+                                @csrf
+                                <button class="inline-flex items-center gap-1.5 rounded-lg bg-[#173F35] px-3 py-2 text-xs font-semibold text-white"><i data-lucide="check" class="h-3.5 w-3.5" aria-hidden="true"></i> Approve</button>
+                            </form>
+                            <form method="POST" action="{{ route($portal.'.sellers.category-requests.reject', [$seller, $row->category_id]) }}" class="flex flex-wrap gap-2">
+                                @csrf
+                                <label class="sr-only" for="reject-note-{{ $row->category_id }}">Reason for declining</label>
+                                <input id="reject-note-{{ $row->category_id }}" name="note" required maxlength="500" placeholder="Reason for declining" class="rounded-lg border border-gray-300 px-3 py-2 text-xs">
+                                <button class="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 px-3 py-2 text-xs font-semibold text-rose-700"><i data-lucide="x" class="h-3.5 w-3.5" aria-hidden="true"></i> Decline</button>
+                            </form>
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
+    <form method="POST" action="{{ route($portal.'.sellers.allowed-categories.update', $seller) }}" class="mt-5">
         @csrf
         @method('PUT')
-        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            @foreach($categories as $category)
-                <label class="flex items-center gap-3 rounded-xl border border-[#E3EAE6] p-3 text-sm">
-                    <input type="radio" name="categories[]" value="{{ $category->id }}"
-                           @checked((int) $seller->category_id === (int) $category->id)
-                           class="border-gray-300 text-[#1F6F5B] focus:ring-[#1F6F5B]">
-                    <span>{{ $category->name }}</span>
-                </label>
-            @endforeach
+        <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+                <thead class="text-xs uppercase tracking-wide text-gray-500">
+                    <tr><th class="py-2 pr-3">Main category</th><th class="px-3 py-2 text-center">Primary</th><th class="px-3 py-2 text-center">Allowed</th></tr>
+                </thead>
+                <tbody class="divide-y divide-[#EEF2EF]">
+                    @foreach($categories as $category)
+                        <tr>
+                            <td class="py-2.5 pr-3 font-medium text-[#173F35]">{{ $category->name }}</td>
+                            <td class="px-3 py-2.5 text-center">
+                                <input type="radio" name="primary_category" value="{{ $category->id }}" aria-label="Make {{ $category->name }} the primary category"
+                                       @checked((int) $seller->category_id === (int) $category->id)
+                                       class="border-gray-300 text-[#1F6F5B] focus:ring-[#1F6F5B]">
+                            </td>
+                            <td class="px-3 py-2.5 text-center">
+                                <input type="checkbox" name="categories[]" value="{{ $category->id }}" aria-label="Allow {{ $category->name }}"
+                                       @checked(in_array((int) $category->id, $approvedRootIds, true))
+                                       class="rounded border-gray-300 text-[#1F6F5B] focus:ring-[#1F6F5B]">
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
         </div>
-        <button class="mt-4 rounded-xl bg-[#173F35] px-5 py-2.5 text-sm font-semibold text-white">Save assigned category</button>
+        <button class="mt-4 rounded-xl bg-[#173F35] px-5 py-2.5 text-sm font-semibold text-white">Save store categories</button>
     </form>
 </div>
 

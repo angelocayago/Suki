@@ -48,6 +48,7 @@ class ShipmentTrackingController extends Controller
             'status_label' => BuyerOrderTracking::label($cancelled ? 'CANCELLED' : $status),
             'terminal' => $cancelled || in_array($status, ['DELIVERED', 'COMPLETED', 'RTS_COMPLETED'], true),
             'tracking_html' => view('buyer.partials.order-tracking', ['tracking' => app(BuyerOrderTracking::class)->present($order)])->render(),
+            'map' => \App\Support\DeliveryMapPresenter::present($shipment, 'buyer'),
         ]);
     }
 }

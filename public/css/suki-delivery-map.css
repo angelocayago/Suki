@@ -1,0 +1,30 @@
+/* SUKI SHOP delivery map */
+.suki-map { position: relative; min-height: 18rem; border-radius: 1rem; overflow: hidden; background: #EEF5F1; color: #33463D; font-size: .875rem; }
+.suki-map:not(.suki-map-ready) { display: grid; place-content: center; gap: .35rem; padding: 1.5rem; text-align: center; }
+.suki-map.suki-map-ready { display: block; }
+.suki-map .leaflet-control-attribution { font-size: 10px; }
+.suki-map-icon { background: none; border: 0; }
+.suki-map-icon--truck svg { filter: drop-shadow(0 6px 10px rgba(23, 63, 53, .35)); transition: transform .3s ease; }
+.suki-map-icon--truck.is-live::before {
+    content: ""; position: absolute; inset: -6px; border-radius: 999px;
+    border: 3px solid rgba(31, 111, 91, .45); animation: suki-pulse 2s ease-out infinite;
+}
+.suki-map-icon--destination svg, .suki-map-icon--pickup svg { filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .25)); }
+@keyframes suki-pulse { from { transform: scale(.85); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
+.suki-map-status { display: inline-flex; align-items: center; gap: .5rem; border-radius: 999px; padding: .35rem .75rem; font-size: .8125rem; font-weight: 600; background: #F1F4F2; color: #44564D; }
+.suki-map-status::before { content: ""; width: .55rem; height: .55rem; border-radius: 999px; background: currentColor; opacity: .7; }
+.suki-map-status[data-tone="live"] { background: #E3F4EC; color: #146448; }
+.suki-map-status[data-tone="live"]::before { animation: suki-blink 1.6s ease-in-out infinite; opacity: 1; }
+.suki-map-status[data-tone="stale"] { background: #FEF3E2; color: #8A5A12; }
+@keyframes suki-blink { 50% { opacity: .25; } }
+
+.suki-share { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; border-radius: 1rem; border: 1px solid #DCE8E2; background: #fff; padding: 1rem; }
+.suki-share[data-state="sharing"] { border-color: #A7DBC4; background: #F3FBF7; }
+.suki-share[data-state="denied"], .suki-share[data-state="closed"], .suki-share[data-state="unsupported"] { border-color: #F5C2C7; background: #FFF5F6; }
+.suki-share[data-state="weak"], .suki-share[data-state="retrying"] { border-color: #F3D9A4; background: #FFFAF0; }
+
+@media (prefers-reduced-motion: reduce) {
+    .suki-map-icon--truck.is-live::before, .suki-map-status[data-tone="live"]::before { animation: none; }
+    .suki-map-icon--truck svg { transition: none; }
+}

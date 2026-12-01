@@ -95,8 +95,25 @@ class Seller extends Model
     public function allowedCategories(): BelongsToMany
     {
         return $this->belongsToMany(Category::class)
-            ->withPivot('assigned_by')
+            ->withPivot(\App\Support\SellerCategorySchema::ready()
+                ? ['assigned_by', 'status', 'request_note', 'requested_at', 'decided_by', 'decided_at', 'decision_note']
+                : ['assigned_by'])
             ->withTimestamps();
+    }
+
+    /** Root categories an administrator approved for this seller (includes the primary one). */
+    public function approvedCategories(): BelongsToMany
+    {
+        return $this->allowedCategories()->wherePivot('status', 'approved');
+    }
+
+    /** Seller-initiated requests for additional root categories, newest first. */
+    public function categoryRequests(): BelongsToMany
+    {
+        return $this->allowedCategories()
+            ->wherePivotIn('status', ['pending', 'rejected', 'approved'])
+            ->wherePivotNotNull('requested_at')
+            ->orderByPivot('requested_at', 'desc');
     }
 
     public function productModerationEvents(): HasMany

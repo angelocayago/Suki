@@ -14,6 +14,7 @@ use Tests\Support\IsolatedStorageTestCase;
 
 class ReturnRefundIntegrityTest extends IsolatedStorageTestCase
 {
+    use \Tests\Support\LegacyReturnRefundActions;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -149,7 +150,7 @@ class ReturnRefundIntegrityTest extends IsolatedStorageTestCase
         $other=User::factory()->create(['role'=>'buyer','status'=>'active']);
         $this->actingAs($other)->postJson(route('buyer.return-refunds.store',$item),['type'=>'REFUND','quantity'=>2,'reason'=>'Damage','description'=>'Detail'])->assertForbidden();
         $r=$this->submit($f);$foreign=User::factory()->create(['role'=>'seller','status'=>'active']);
-        $this->actingAs($foreign)->patchJson(route('seller.return-refunds.respond',$r),['recommendation'=>'APPROVE','note'=>'Forged'])->assertForbidden();
+        $this->actingAs($foreign)->legacySellerRespond($r,['recommendation'=>'APPROVE','note'=>'Forged'])->assertForbidden();
     }
 
     public function test_relevant_collected_parcel_does_not_require_other_seller_parcel_to_be_paid(): void

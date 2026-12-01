@@ -174,6 +174,7 @@ class BuyerOrderTrackingTest extends IsolatedStorageTestCase
             }
             DB::disableQueryLog(); return [$queries, $response];
         };
+        $measure(); // Warm-up: one-time per-process schema feature probes are not per-package cost.
         [$before] = $measure();
         for ($i = 1; $i < 5; $i++) {
             $seller = Seller::create(['name' => 'Additional store '.$i, 'slug' => 'extra-'.$i, 'status' => 'approved']);

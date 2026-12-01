@@ -17,6 +17,7 @@ use Tests\TestCase;
 /** Explicit disposable SQLite schema: no application migrations or shared writes. */
 class SellerReturnsManagementTest extends TestCase
 {
+    use \Tests\Support\LegacyReturnRefundActions;
     protected function setUp(): void
     {
         parent::setUp();
@@ -142,7 +143,7 @@ class SellerReturnsManagementTest extends TestCase
             ->assertSee('Request RR-1')->assertSee('Requested resolution')->assertSee('Request timeline')->assertSee('Awaiting seller response')
             ->assertSee('&lt;script&gt;untrusted description&lt;/script&gt;', false)->assertSee(route('return-refunds.evidence.show', [$request, $evidence]), false)
             ->assertDontSee('PRIVATE-22@example.test')->assertDontSee('PRIVATE-PHONE')->assertDontSee('secret-evidence-path')
-            ->assertSee('name="_token"', false)->assertSee('name="_method" value="PATCH"', false)->assertSee('id="rrConfirm"', false);
+            ->assertDontSee('id="rrConfirm"', false)->assertDontSee('name="_method" value="PATCH"', false)->assertSee('previous review process');
         if ($dir = getenv('SELLER_RETURNS_CHECK_DIR')) file_put_contents($dir.'/show.html', $page->getContent());
         $this->get(route('return-refunds.evidence.show', [$request, $evidence]))->assertOk();
         $this->actingAs(User::findOrFail(55))->get(route('seller.return-refunds.show', $request))->assertNotFound();
@@ -167,18 +168,18 @@ class SellerReturnsManagementTest extends TestCase
     {
         $request = $this->record(); $foreign = $this->record(2, seller: 202);
         $this->actingAs(User::findOrFail(11));
-        $this->patchJson(route('seller.return-refunds.respond', $foreign), ['recommendation' => 'APPROVE', 'note' => 'Forged'])->assertForbidden();
+        $this->legacySellerRespond($foreign,['recommendation' => 'APPROVE', 'note' => 'Forged'])->assertForbidden();
         foreach ([['recommendation' => 'APPROVE', 'note' => ''], ['recommendation' => 'ADMIN_APPROVED', 'note' => 'Invalid']] as $data) {
-            $this->patchJson(route('seller.return-refunds.respond', $request), $data)->assertUnprocessable();
+            $this->legacySellerRespond($request,$data)->assertUnprocessable();
         }
         foreach (['APPROVE', 'REJECT'] as $index => $recommendation) {
             $owned = $index ? $this->record(3) : $request;
-            $this->patchJson(route('seller.return-refunds.respond', $owned), ['recommendation' => $recommendation, 'note' => 'Evidence reviewed'])->assertOk();
+            $this->legacySellerRespond($owned,['recommendation' => $recommendation, 'note' => 'Evidence reviewed'])->assertOk();
             $this->assertDatabaseHas('return_refund_requests', ['id' => $owned->id, 'status' => 'SELLER_RESPONDED', 'seller_recommendation' => $recommendation]);
-            $this->patchJson(route('seller.return-refunds.respond', $owned), ['recommendation' => $recommendation, 'note' => 'Duplicate'])->assertUnprocessable();
+            $this->legacySellerRespond($owned,['recommendation' => $recommendation, 'note' => 'Duplicate'])->assertUnprocessable();
             $this->get(route('seller.return-refunds.show', $owned))->assertOk()->assertSee('Evidence reviewed')->assertDontSee('<form id="rrRecommendation"', false);
         }
-        $this->patchJson(route('admin.return-refunds.decide', $request), ['decision' => 'APPROVED', 'reason' => 'No authority'])->assertForbidden();
+        $this->legacyAdminDecide($request,['decision' => 'APPROVED', 'reason' => 'No authority'])->assertForbidden();
         $this->assertSame(0, DB::table('seller_wallet_entries')->count());
         $this->assertSame(0, DB::table('return_refund_accounting')->count());
         $this->assertSame(2, DB::table('return_refund_events')->count());
@@ -192,8 +193,8 @@ class SellerReturnsManagementTest extends TestCase
         $this->actingAs(User::findOrFail(33))->get(route('buyer.return-refunds.show',$request))->assertNotFound();
         $this->actingAs(User::findOrFail(22))->get(route('buyer.return-refunds.show',$request))->assertOk();
         $this->get(route('seller.return-refunds.index'))->assertForbidden();
-        $this->actingAs(User::findOrFail(44))->get(route('admin.return-refunds.show',$request))->assertOk()->assertSee('Finalize decision');
-        $this->patchJson(route('admin.return-refunds.decide',$request),['decision'=>'APPROVED','reason'=>'Not reviewed for deployment'])->assertUnprocessable()->assertJsonValidationErrors('request');
+        $this->actingAs(User::findOrFail(44))->get(route('admin.return-refunds.show',$request))->assertOk()->assertDontSee('Finalize decision');
+        $this->legacyAdminDecide($request,['decision'=>'APPROVED','reason'=>'Not reviewed for deployment'])->assertUnprocessable()->assertJsonValidationErrors('request');
         $this->assertSame('SUBMITTED',$request->fresh()->status);
         $this->assertSame(0,DB::table('seller_wallet_entries')->count());
         $this->assertSame(0,DB::table('return_refund_accounting')->count());
@@ -201,11 +202,11 @@ class SellerReturnsManagementTest extends TestCase
     public function test_admin_rejection_has_no_refund_adjustment_and_closed_states_do_not_offer_response(): void
     {
         $request = $this->record();
-        $this->actingAs(User::findOrFail(44))->patchJson(route('admin.return-refunds.decide', $request), ['decision' => 'REJECTED', 'reason' => 'Evidence insufficient'])->assertOk();
+        $this->actingAs(User::findOrFail(44))->legacyAdminDecide($request,['decision' => 'REJECTED', 'reason' => 'Evidence insufficient'])->assertOk();
         $this->actingAs(User::findOrFail(11))->get(route('seller.return-refunds.show', $request))->assertOk()->assertSee('Rejected by Admin')->assertSee('Evidence insufficient')->assertDontSee('<form id="rrRecommendation"', false);
         foreach (['ADMIN_REJECTED', 'ADMIN_APPROVED', 'UNDER_REVIEW'] as $index => $status) {
             $closed = $this->record($index + 2, $status);
-            $this->patchJson(route('seller.return-refunds.respond', $closed), ['recommendation' => 'APPROVE', 'note' => 'Too late'])->assertUnprocessable();
+            $this->legacySellerRespond($closed,['recommendation' => 'APPROVE', 'note' => 'Too late'])->assertUnprocessable();
         }
         $this->assertSame(0, DB::table('seller_wallet_entries')->count());
     }
@@ -231,12 +232,13 @@ class SellerReturnsManagementTest extends TestCase
         $request = $this->record(); DB::table('seller_orders')->where('id', 1)->update(['seller_id' => 202]);
         $this->assertSame(0, $this->page()->viewData('requests')->total());
         $this->get(route('seller.return-refunds.show', $request))->assertNotFound();
-        foreach (['index', 'show', 'respond'] as $action) {
+        // The legacy respond route was removed; the active Seller decision route carries the same protection.
+        foreach (['index', 'show', 'decide'] as $action) {
             $middleware = app('router')->getRoutes()->getByName('seller.return-refunds.'.$action)->gatherMiddleware();
             foreach (['web', 'auth', 'not_suspended', 'approved', 'role:seller'] as $required) $this->assertContains($required, $middleware);
         }
         $this->app['env'] = 'production'; // Activate real CSRF middleware; DB stays verified SQLite memory.
-        $this->patchJson(route('seller.return-refunds.respond', $request), ['recommendation' => 'APPROVE', 'note' => 'No token'])->assertStatus(419);
+        $this->patchJson(route('seller.return-refunds.decide', $request), ['decision' => 'APPROVED', 'reason' => 'No token'])->assertStatus(419);
         $this->assertSame('SUBMITTED', $request->fresh()->status);
     }
 }

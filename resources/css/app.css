@@ -604,3 +604,16 @@ html[data-theme="dark"] .suki-assistant-panel input { border-color:#405449; back
 
 .catalog-product-card:focus-within { outline:2px solid #1f6f5b; outline-offset:2px; }
 @media(min-width:1024px) { .catalog-shop #catalogSidebar { position:sticky; top:7rem; align-self:start; } .catalog-shop .catalog-sidebar-card { position:static; } }
+
+/* Shared UI components (resources/views/components/ui): keep tinted panels and
+   status pills readable under the global dark-theme text override. */
+html[data-theme="dark"] body .suki-tint { background-color: #20382c !important; border-color: #355446 !important; }
+html[data-theme="dark"] body .suki-tint :is(p, h3, span, strong, dt, dd, label) { color: #d8e4dd !important; }
+html[data-theme="dark"] body .suki-tone { box-shadow: none; }
+html[data-theme="dark"] body .suki-tone-success { background-color: #1d3a2e !important; color: #9fdcbf !important; }
+html[data-theme="dark"] body .suki-tone-warning { background-color: #3a2f17 !important; color: #f2cf8a !important; }
+html[data-theme="dark"] body .suki-tone-danger { background-color: #42221f !important; color: #ffb4ab !important; }
+html[data-theme="dark"] body .suki-tone-neutral,
+html[data-theme="dark"] body .suki-tone-info { background-color: #26332d !important; color: #c9d6cf !important; }
+html[data-theme="dark"] body .suki-tone span { color: inherit !important; }
+html[data-theme="dark"] body .suki-hero { box-shadow: none; }

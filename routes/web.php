@@ -1591,6 +1591,12 @@ Route::get('/shipments/{shipment}/waybill', [ShipmentWaybillController::class, '
 Route::post('/rider/shipments/{shipment}/location', [RiderShipmentTrackingController::class, 'store'])
     ->middleware(['auth', 'not_suspended', 'approved', 'role:rider', 'throttle:30,1'])
     ->name('rider.shipments.location.store');
+Route::get('/rider/shipments/{shipment}/map', [RiderShipmentTrackingController::class, 'map'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:rider'])
+    ->whereNumber('shipment')->name('rider.shipments.map');
+Route::get('/rider/shipments/{shipment}/map-data', [RiderShipmentTrackingController::class, 'mapData'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:rider', 'throttle:60,1'])
+    ->whereNumber('shipment')->name('rider.shipments.map-data');
 
 
 // =====================================================
@@ -2192,198 +2198,43 @@ Route::post('/my-account/password', function (
 // BUYER ADDRESSES
 // =====================================================
 
-Route::get('/my-account/addresses', function () use ($requireBuyer) {
-
-    return app()->call([app(\App\Http\Controllers\Buyer\AccountController::class), 'addresses'], ['request' => request()]);
-
-    if ($redirect = $requireBuyer()) {
-        return $redirect;
-    }
-
-    $addresses = session('buyer_addresses', [
-        [
-            'id' => 1,
-            'name' => 'Juan Dela Cruz',
-            'phone' => '0912 345 6789',
-            'province' => 'Laguna',
-            'municipality' => 'Santa Rosa',
-            'barangay' => 'San Antonio',
-            'street' => '123 Main Street',
-            'house_number' => '',
-            'postal_code' => '4026',
-            'label' => 'Default Address',
-            'is_default' => true,
-        ],
-    ]);
-
-    if (!session()->has('buyer_addresses')) {
-        session()->put('buyer_addresses', $addresses);
-    }
-
-    return view('buyer.addresses', compact('addresses'));
-
-})->name('buyer.addresses');
+Route::get('/my-account/addresses', [\App\Http\Controllers\Buyer\AccountController::class, 'addresses'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:buyer'])
+    ->name('buyer.addresses');
 
 
 // =====================================================
 // ADD ADDRESS
 // =====================================================
 
-Route::post('/my-account/addresses', function (
-    Request $request
-) use ($requireBuyer) {
+Route::post('/my-account/addresses', [\App\Http\Controllers\Buyer\AccountController::class, 'storeAddress'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:buyer'])
+    ->name('buyer.addresses.store');
 
-    return app()->call([app(\App\Http\Controllers\Buyer\AccountController::class), 'storeAddress'], ['request' => $request]);
-
-    if ($redirect = $requireBuyer()) {
-        return $redirect;
-    }
-
-    $request->validate([
-        'name' => 'required|string|max:100',
-        'phone' => 'required|string|max:30',
-        'province' => 'required|string|max:100',
-        'municipality' => 'required|string|max:100',
-        'barangay' => 'required|string|max:100',
-        'street' => 'required|string|max:255',
-        'house_number' => 'nullable|string|max:100',
-        'postal_code' => 'required|string|max:20',
-        'label' => 'required|string|max:50',
-    ]);
-
-    $addresses = session('buyer_addresses', []);
-
-    $isDefault = $request->boolean('is_default');
-
-    if (empty($addresses)) {
-        $isDefault = true;
-    }
-
-    if ($isDefault) {
-
-        foreach ($addresses as &$address) {
-            $address['is_default'] = false;
-        }
-
-        unset($address);
-    }
-
-    $addresses[] = [
-        'id' => time(),
-        'name' => $request->name,
-        'phone' => $request->phone,
-        'province' => $request->province,
-        'municipality' => $request->municipality,
-        'barangay' => $request->barangay,
-        'street' => $request->street,
-        'house_number' => $request->house_number,
-        'postal_code' => $request->postal_code,
-        'label' => $request->label,
-        'is_default' => $isDefault,
-    ];
-
-    session()->put('buyer_addresses', $addresses);
-
-    return redirect()
-        ->route('buyer.addresses')
-        ->with(
-            'success',
-            'New address added successfully.'
-        );
-
-})->name('buyer.addresses.store');
-
-Route::patch('/my-account/addresses/{addressId}', function (Request $request, $addressId) {
-    return app()->call([app(\App\Http\Controllers\Buyer\AccountController::class), 'updateAddress'], ['request' => $request, 'address' => (int) $addressId]);
-})->name('buyer.addresses.update');
+Route::patch('/my-account/addresses/{address}', [\App\Http\Controllers\Buyer\AccountController::class, 'updateAddress'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:buyer'])
+    ->whereNumber('address')
+    ->name('buyer.addresses.update');
 
 
 // =====================================================
 // SET DEFAULT ADDRESS
 // =====================================================
 
-Route::post('/my-account/addresses/{address}/default', function (
-    $addressId
-) use ($requireBuyer) {
-
-    return app()->call([app(\App\Http\Controllers\Buyer\AccountController::class), 'setDefault'], ['request' => request(), 'address' => (int) $addressId]);
-
-    if ($redirect = $requireBuyer()) {
-        return $redirect;
-    }
-
-    $addresses = session('buyer_addresses', []);
-
-    foreach ($addresses as &$address) {
-
-        $address['is_default'] =
-            ((string) $address['id'] === (string) $addressId);
-    }
-
-    unset($address);
-
-    session()->put('buyer_addresses', $addresses);
-
-    return redirect()
-        ->route('buyer.addresses')
-        ->with(
-            'success',
-            'Default address updated.'
-        );
-
-})->name('buyer.addresses.default');
+Route::post('/my-account/addresses/{address}/default', [\App\Http\Controllers\Buyer\AccountController::class, 'setDefault'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:buyer'])
+    ->whereNumber('address')
+    ->name('buyer.addresses.default');
 
 
 // =====================================================
 // DELETE ADDRESS
 // =====================================================
 
-Route::post('/my-account/addresses/{address}/delete', function (
-    $addressId
-) use ($requireBuyer) {
-
-    return app()->call([app(\App\Http\Controllers\Buyer\AccountController::class), 'deleteAddress'], ['request' => request(), 'address' => (int) $addressId]);
-
-    if ($redirect = $requireBuyer()) {
-        return $redirect;
-    }
-
-    $addresses = session('buyer_addresses', []);
-
-    $deletedWasDefault = false;
-
-    foreach ($addresses as $address) {
-
-        if (
-            (string) $address['id'] === (string) $addressId
-            && !empty($address['is_default'])
-        ) {
-            $deletedWasDefault = true;
-        }
-    }
-
-    $addresses = array_values(
-        array_filter(
-            $addresses,
-            fn ($address) =>
-                (string) $address['id'] !== (string) $addressId
-        )
-    );
-
-    if ($deletedWasDefault && !empty($addresses)) {
-        $addresses[0]['is_default'] = true;
-    }
-
-    session()->put('buyer_addresses', $addresses);
-
-    return redirect()
-        ->route('buyer.addresses')
-        ->with(
-            'success',
-            'Address removed successfully.'
-        );
-
-})->name('buyer.addresses.delete');
+Route::post('/my-account/addresses/{address}/delete', [\App\Http\Controllers\Buyer\AccountController::class, 'deleteAddress'])
+    ->middleware(['auth', 'not_suspended', 'approved', 'role:buyer'])
+    ->whereNumber('address')
+    ->name('buyer.addresses.delete');
 
 // =====================================================
 // SELLER AUTH CHECK
@@ -2840,6 +2691,13 @@ Route::delete('/seller/promotions/{promotion}', function (
 // SELLER REPORTS & ANALYTICS
 // =====================================================
 
+// Seller main categories: one account, several admin-approved root categories.
+Route::middleware(['auth', 'not_suspended', 'approved', 'role:seller'])->group(function () {
+    Route::get('/seller/categories', [\App\Http\Controllers\Seller\CategoryController::class, 'index'])->name('seller.categories.index');
+    Route::post('/seller/categories', [\App\Http\Controllers\Seller\CategoryController::class, 'store'])
+        ->middleware('throttle:10,1')->name('seller.categories.store');
+});
+
 Route::get('/seller/reports', [PhaseFiveReportController::class, 'seller'])
     ->middleware(['auth', 'not_suspended', 'approved', 'role:seller'])
     ->name('seller.reports');
@@ -2954,6 +2812,7 @@ Route::post('/rider/apply', function (Request $request) {
 
         $role = Role::firstOrCreate(['name' => 'rider']);
         $user->roles()->syncWithoutDetaching([$role->id]);
+        $user->forgetCachedRoles();
         app(\App\Services\PolicyAcceptanceService::class)->recordRegistration($user, 'rider_application');
 
         Application::create([
@@ -5038,6 +4897,10 @@ $registerAdminPortalRoutes = function (): void {
         Route::patch('/sellers/{seller}/status', [SellerManagementController::class, 'updateStatus'])->name('sellers.status');
         Route::put('/sellers/{seller}/allowed-categories', [SellerManagementController::class, 'updateAllowedCategories'])
             ->name('sellers.allowed-categories.update');
+        Route::post('/sellers/{seller}/category-requests/{category}/approve', [SellerManagementController::class, 'approveCategoryRequest'])
+            ->name('sellers.category-requests.approve');
+        Route::post('/sellers/{seller}/category-requests/{category}/reject', [SellerManagementController::class, 'rejectCategoryRequest'])
+            ->name('sellers.category-requests.reject');
 
         Route::get('/products', [ProductModerationController::class, 'index'])->name('products.index');
         Route::get('/vouchers', [VoucherController::class, 'adminIndex'])->name('vouchers.index');
@@ -5226,7 +5089,7 @@ Route::post('/admin/login', function (Request $request) {
             'Welcome to the SUKI SHOP Admin Portal.'
         );
 
-})->name('admin.login.submit');
+})->middleware('throttle:web-login')->name('admin.login.submit');
 
 // =====================================================
 // ADMIN BUYER APPLICATION COMPATIBILITY ACTIONS
@@ -5338,6 +5201,18 @@ Route::post(
 // =====================================================
 // LOGIN PAGE
 // =====================================================
+
+// =====================================================
+// FORGOT / RESET PASSWORD (all web account types)
+// =====================================================
+Route::middleware('guest')->group(function () {
+    Route::get('/forgot-password', [\App\Http\Controllers\Auth\PasswordResetController::class, 'create'])->name('password.request');
+    Route::post('/forgot-password', [\App\Http\Controllers\Auth\PasswordResetController::class, 'store'])
+        ->middleware('throttle:password-reset')->name('password.email');
+    Route::get('/reset-password/{token}', [\App\Http\Controllers\Auth\PasswordResetController::class, 'edit'])->name('password.reset');
+    Route::post('/reset-password', [\App\Http\Controllers\Auth\PasswordResetController::class, 'update'])
+        ->middleware('throttle:web-login')->name('password.update');
+});
 
 Route::get('/login', function () {
 
@@ -5541,7 +5416,7 @@ Route::post('/login', function (Request $request) {
     // BUYER LOGIN
     // =====================================================
 
-    if ($user->role === 'buyer') {
+    if ($user->isBuyer()) {
 
         $request->session()->put(
             'buyer_profile',
@@ -5637,7 +5512,7 @@ Route::post('/login', function (Request $request) {
         ])
         ->onlyInput('login');
 
-})->name('login.submit');
+})->middleware('throttle:web-login')->name('login.submit');
 
 
 // =====================================================
@@ -5731,8 +5606,8 @@ Route::middleware(['auth','not_suspended','approved','role:buyer'])->group(funct
     Route::post('/return-refunds/{returnRefundRequest}/evidence',[\App\Http\Controllers\ReturnRefundController::class,'evidence'])->name('return-refunds.evidence.store');
 });
 Route::middleware(['auth','not_suspended','approved'])->get('/return-refunds/{returnRefundRequest}/evidence/{evidence}',[\App\Http\Controllers\ReturnRefundController::class,'showEvidence'])->name('return-refunds.evidence.show');
-// Distinct URI: /waybill belongs to the Buyer label (buyer.return-refunds.waybill.show).
-Route::middleware(['auth','not_suspended','approved'])->get('/return-refunds/{returnRefundRequest}/return-waybill',[\App\Http\Controllers\ReturnRefundController::class,'waybill'])->name('return-refunds.waybill');
+// RR- reverse-logistics pickup label; distinct URI from the Buyer RET- waybill above.
+Route::middleware(['auth','not_suspended','approved'])->get('/return-refunds/{returnRefundRequest}/pickup-label',[\App\Http\Controllers\ReturnRefundController::class,'waybill'])->name('return-refunds.waybill');
 Route::middleware(['auth','not_suspended','approved','role:seller'])->group(function () {
     Route::post('/seller/return-refunds/{returnRefundRequest}/physical-receipt',[\App\Http\Controllers\ReturnRefundController::class,'sellerReceiveReturn'])->name('seller.return-refunds.physical-receipt');
     Route::post('/seller/return-refunds/{returnRefundRequest}/inspection',[\App\Http\Controllers\ReturnRefundController::class,'sellerInspectReturn'])->name('seller.return-refunds.inspection');
@@ -5740,7 +5615,7 @@ Route::middleware(['auth','not_suspended','approved','role:seller'])->group(func
     Route::post('/seller/return-refunds/{returnRefundRequest}/evidence',[\App\Http\Controllers\ReturnRefundController::class,'evidence'])->name('seller.return-refunds.evidence.store');
     Route::get('/seller/return-refunds',[\App\Http\Controllers\ReturnRefundUiController::class,'sellerIndex'])->name('seller.return-refunds.index');
     Route::get('/seller/return-refunds/{returnRefundRequest}',[\App\Http\Controllers\ReturnRefundUiController::class,'sellerShow'])->name('seller.return-refunds.show');
-    Route::patch('/seller/return-refunds/{returnRefundRequest}',[\App\Http\Controllers\ReturnRefundController::class,'sellerRespond'])->name('seller.return-refunds.respond');
+    // Legacy "Seller recommendation for Admin review" route removed; Seller decisions use seller.return-refunds.decide.
     Route::patch('/seller/return-refunds/{returnRefundRequest}/decision',[\App\Http\Controllers\ReturnRefundController::class,'sellerDecide'])->name('seller.return-refunds.decide');
 });
 Route::middleware(['auth','not_suspended','approved','role:logistics'])->group(function () {
@@ -5764,10 +5639,8 @@ Route::middleware(['auth','not_suspended','approved','role:rider'])->group(funct
     Route::post('/rider/return-refunds/{returnRefundRequest}/deliver-to-seller',[\App\Http\Controllers\ReturnRefundController::class,'returnDeliveredToSeller'])->name('rider.return-refunds.deliver');
 });
 Route::middleware(['auth','not_suspended','approved','role:admin,superadmin'])->group(function () {
-    Route::post('/admin/return-refunds/{returnRefundRequest}/evidence',[\App\Http\Controllers\ReturnRefundController::class,'evidence'])->name('admin.return-refunds.evidence.store');
+    // Admin return/refund write routes (decide, review, authorize-return, evidence upload) were removed:
+    // Seller review is the only active decision path; Admin monitors read-only and handles disputes via Complaints.
     Route::get('/admin/return-refunds',[\App\Http\Controllers\ReturnRefundUiController::class,'adminIndex'])->name('admin.return-refunds.index');
     Route::get('/admin/return-refunds/{returnRefundRequest}',[\App\Http\Controllers\ReturnRefundUiController::class,'adminShow'])->name('admin.return-refunds.show');
-    Route::patch('/admin/return-refunds/{returnRefundRequest}',[\App\Http\Controllers\ReturnRefundController::class,'decide'])->name('admin.return-refunds.decide');
-    Route::patch('/admin/return-refunds/{returnRefundRequest}/review',[\App\Http\Controllers\ReturnRefundController::class,'review'])->name('admin.return-refunds.review');
-    Route::patch('/admin/return-refunds/{returnRefundRequest}/authorize-return',[\App\Http\Controllers\ReturnRefundController::class,'authorizeReturn'])->name('admin.return-refunds.authorize-return');
 });

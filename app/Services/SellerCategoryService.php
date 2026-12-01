@@ -9,12 +9,38 @@ use Illuminate\Support\Collection;
 class SellerCategoryService
 {
     /**
-     * Return active descendants of the seller's assigned root category.
-     * The legacy category_seller pivot is intentionally not an authority.
+     * Root categories this seller may sell in: the primary sellers.category_id
+     * plus extra roots an administrator approved (category_seller.status =
+     * 'approved'). Legacy pivot rows without an approval status grant nothing.
+     *
+     * @return array<int, int>
+     */
+    public function approvedRootIds(Seller $seller): array
+    {
+        $roots = $seller->category_id ? [(int) $seller->category_id] : [];
+        if (\App\Support\SellerCategorySchema::ready() && $seller->exists) {
+            $extra = \Illuminate\Support\Facades\DB::table('category_seller')
+                ->join('categories', 'categories.id', '=', 'category_seller.category_id')
+                ->where('category_seller.seller_id', $seller->id)
+                ->where('category_seller.status', 'approved')
+                ->whereNull('categories.parent_id')
+                ->pluck('category_seller.category_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+            $roots = array_values(array_unique([...$roots, ...$extra]));
+        }
+
+        return $roots;
+    }
+
+    /**
+     * Return active descendants of every approved root category, primary
+     * root first. Products must use a subcategory, never a bare root.
      */
     public function allowedCategories(Seller $seller): Collection
     {
-        if (! $seller->category_id) {
+        $roots = $this->approvedRootIds($seller);
+        if ($roots === []) {
             return collect();
         }
 
@@ -25,14 +51,16 @@ class SellerCategoryService
             ->get();
 
         $byId = $categories->keyBy('id');
-        if (! $byId->has($seller->category_id)) {
+        $roots = array_values(array_filter($roots, fn (int $id) => $byId->has($id)));
+        if ($roots === []) {
             return collect();
         }
 
         $children = $categories->groupBy(fn (Category $category) => (int) ($category->parent_id ?? 0));
         $allowed = collect();
         $visited = [];
-        $visit = function (int $categoryId, int $depth) use (&$visit, &$visited, $byId, $children, $allowed): void {
+        $multiRoot = count($roots) > 1;
+        $visit = function (int $categoryId, int $depth, string $rootName = '') use (&$visit, &$visited, $byId, $children, $allowed, $multiRoot): void {
             if (isset($visited[$categoryId])) {
                 return;
             }
@@ -43,17 +71,22 @@ class SellerCategoryService
             }
 
             $visited[$categoryId] = true;
-            $category->setAttribute('display_name', str_repeat('-- ', $depth).$category->name);
+            $label = str_repeat('-- ', max(0, $depth - 1)).$category->name;
+            $category->setAttribute('display_name', $depth === 0 ? $category->name
+                : ($multiRoot ? $rootName.' › '.$label : str_repeat('-- ', $depth).$category->name));
+            $category->setAttribute('root_name', $depth === 0 ? $category->name : $rootName);
             if ($depth > 0) {
                 $allowed->push($category);
             }
 
             foreach ($children->get($categoryId, collect()) as $child) {
-                $visit((int) $child->id, $depth + 1);
+                $visit((int) $child->id, $depth + 1, $depth === 0 ? $category->name : $rootName);
             }
         };
 
-        $visit((int) $seller->category_id, 0);
+        foreach ($roots as $rootId) {
+            $visit($rootId, 0, (string) $byId->get($rootId)?->name);
+        }
 
         return $allowed;
     }

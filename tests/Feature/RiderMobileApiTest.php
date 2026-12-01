@@ -196,11 +196,12 @@ class RiderMobileApiTest extends TestCase
         }
         $this->assertSame('SUBMITTED', $remittance->fresh()->status);
 
+        // Mobile vocabulary is accepted but stored as the canonical VERIFIED (custody merge depends on it).
         $service->reviewRider($remittance, $owner, 'ACCEPTED', null);
-        $this->assertSame(['ACCEPTED', 15000], [$remittance->fresh()->status, (int) $remittance->fresh()->accepted_minor]);
+        $this->assertSame(['VERIFIED', 15000], [$remittance->fresh()->status, (int) $remittance->fresh()->accepted_minor]);
         // Idempotent across vocabularies.
         $service->reviewRider($remittance, $owner, 'VERIFIED', null);
-        $this->assertSame('ACCEPTED', $remittance->fresh()->status);
+        $this->assertSame('VERIFIED', $remittance->fresh()->status);
     }
 
     public function test_profile_changes_cannot_bypass_verified_rider_details_and_password_change_revokes_other_tokens(): void

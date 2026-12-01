@@ -16,7 +16,8 @@ class BuyerWalletFoundationTest extends IsolatedStorageTestCase {
         config(['suki_wallet.enabled'=>true,'suki_wallet.refund_credit_enabled'=>false,'suki_wallet.checkout_enabled'=>false,'returns.backend_enabled'=>false,'returns.admin_review_enabled'=>true,'returns.earning_release_enabled'=>false]);
     }
     public function purchase(bool $discounted=false): array{return (new DirectAdminReturnRefundTest('test_direct_approval_is_private_idempotent_and_records_one_wallet_adjustment_without_payment_or_restock'))->purchase($discounted);}
-    public function request(array $f): ReturnRefundRequest{return app(ReturnRefundService::class)->submitForSeller($f['buyer'],$f['item'],['type'=>'RETURN','quantity'=>2,'reason'=>'Damaged','description'=>'Synthetic funding request.']);}
+    // Refund only: the Seller approval is the refund decision (RETURN refunds are decided at inspection).
+    public function request(array $f): ReturnRefundRequest{return app(ReturnRefundService::class)->submitForSeller($f['buyer'],$f['item'],['type'=>'REFUND','quantity'=>2,'reason'=>'Damaged','description'=>'Synthetic funding request.']);}
     public function approve(array $f,ReturnRefundRequest $r): void{app(ReturnRefundService::class)->sellerDecide($r,$f['sellerUser'],'APPROVED','Accepted with funding still unverified.');}
     private function rejectCredit(ReturnRefundRequest $r,User $actor): void{
         try{app(BuyerRefundFundingService::class)->credit($r,$actor);$this->fail('Unverified money was posted.');}catch(ValidationException $e){$this->assertArrayHasKey('wallet_funding',$e->errors());}
@@ -88,7 +89,7 @@ class BuyerWalletFoundationTest extends IsolatedStorageTestCase {
 
     public function test_a_forged_funded_status_or_paid_cod_order_is_not_a_verified_funding_source(): void{
         $f=$this->purchase();$r=$this->request($f);$this->approve($f,$r);$funding=BuyerRefundFunding::sole();
-        $this->assertSame('PAID',$f['order']->fresh()->payment_status);$this->assertDatabaseCount('logistics_cod_remittances',0);$this->assertSame('OUTSTANDING',DB::table('rider_cod_remittances')->sole()->status);
+        $this->assertSame('PAID',$f['order']->fresh()->payment_status);$this->assertDatabaseCount('logistics_cod_remittances',0);$this->assertSame('PENDING',DB::table('rider_cod_remittances')->sole()->status);
         DB::table('buyer_refund_fundings')->where('return_refund_request_id',$r->id)->update(['status'=>BuyerRefundFunding::READY,'funded_minor'=>$funding->buyer_refund_minor,'custody_funded_minor'=>$funding->buyer_refund_minor,'funding_source_type'=>'COD_REMITTANCE','funding_source_reference'=>'unverified-reference','verified_by'=>$f['admin']->id,'verified_at'=>now()]);
         config(['suki_wallet.refund_credit_enabled'=>true]);$this->rejectCredit($r,$f['admin']);
         $this->assertSame(0,app(BuyerWalletService::class)->summary($f['buyer'])['available_minor']);$this->assertSame(-18000,app(SellerWalletService::class)->summary($f['seller'])['available_minor']);
@@ -121,7 +122,7 @@ class BuyerWalletFoundationTest extends IsolatedStorageTestCase {
         config(['suki_wallet.enabled'=>'true']);$this->get(route('buyer.wallet'))->assertStatus(503);
         config(['suki_wallet.enabled'=>true]);Schema::drop('buyer_wallet_entries');$this->get(route('buyer.wallet'))->assertStatus(503);
         $returns=require config_path('returns.php');$wallet=require config_path('suki_wallet.php');
-        $this->assertSame(['backend_enabled'=>false,'admin_review_enabled'=>true,'earning_release_enabled'=>false],$returns);
+        $this->assertSame(['backend_enabled'=>false,'admin_review_enabled'=>true,'earning_release_enabled'=>false,'request_window_days'=>7,'virtual_return_shipping_fee_minor'=>0],$returns);
         $this->assertSame(['enabled'=>true,'refund_credit_enabled'=>false,'checkout_enabled'=>false],$wallet);$this->assertFalse(app(BuyerWalletService::class)->checkoutAvailable());
     }
 

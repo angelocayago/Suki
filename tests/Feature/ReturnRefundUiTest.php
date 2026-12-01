@@ -17,6 +17,7 @@ use Tests\TestCase;
 
 class ReturnRefundUiTest extends TestCase
 {
+    use \Tests\Support\LegacyReturnRefundActions;
     use RefreshDatabase;
 
     public function test_buyer_index_is_scoped_and_approved_detail_is_truthful(): void
@@ -61,12 +62,12 @@ class ReturnRefundUiTest extends TestCase
         $this->actingAs($sellerUser)->get(route('seller.return-refunds.index'))
             ->assertOk()->assertSee($request->buyer->name)->assertDontSee($otherRequest->buyer->name);
         $this->actingAs($sellerUser)->get(route('seller.return-refunds.show', $otherRequest))->assertNotFound();
-        $this->actingAs($sellerUser)->patchJson(route('seller.return-refunds.respond', $request), ['recommendation' => 'APPROVE', 'note' => 'Item condition supports approval.'])
+        $this->actingAs($sellerUser)->legacySellerRespond($request,['recommendation' => 'APPROVE', 'note' => 'Item condition supports approval.'])
             ->assertOk();
         $this->assertDatabaseHas('return_refund_requests', ['id' => $request->id, 'status' => 'SELLER_RESPONDED', 'seller_recommendation' => 'APPROVE']);
 
         $admin = $this->user('admin');
-        $this->actingAs($sellerUser)->patch(route('admin.return-refunds.decide', $request), ['decision' => 'APPROVED', 'reason' => 'No authority.'])->assertForbidden();
+        $this->actingAs($sellerUser)->legacyAdminDecide($request,['decision' => 'APPROVED', 'reason' => 'No authority.'])->assertForbidden();
         $this->assertNotNull($buyer);
         $this->assertNotNull($item);
         $this->assertNotNull($admin);
@@ -82,10 +83,10 @@ class ReturnRefundUiTest extends TestCase
         $admin = $this->user('admin');
 
         $this->actingAs($admin)->get(route('admin.return-refunds.index'))->assertOk()->assertSee('RR-'.$request->id);
-        $this->actingAs($admin)->get(route('admin.return-refunds.show', $request))->assertOk()->assertSee('Finalize decision');
+        $this->actingAs($admin)->get(route('admin.return-refunds.show', $request))->assertOk()->assertDontSee('Finalize decision')->assertSee('Return/refund decisions are made by the Seller.');
         $this->actingAs($buyer)->get(route('admin.return-refunds.index'))->assertForbidden();
         $this->actingAs($buyer)->get(route('admin.return-refunds.show', $request))->assertForbidden();
-        $this->actingAs($admin)->patchJson(route('admin.return-refunds.decide', $request), ['decision' => 'APPROVED', 'reason' => 'Evidence reviewed.'])->assertOk();
+        $this->actingAs($admin)->legacyAdminDecide($request,['decision' => 'APPROVED', 'reason' => 'Evidence reviewed.'])->assertOk();
         $this->actingAs($admin)->get(route('admin.return-refunds.show', $request->fresh()))->assertOk()->assertSee('Approved — Refund Due')->assertSee('Payment Pending')->assertSee('No verified payment has been recorded.');
     }
 

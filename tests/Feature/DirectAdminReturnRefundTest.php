@@ -11,6 +11,7 @@ use Tests\Support\IsolatedStorageTestCase;
 
 class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
 {
+    use \Tests\Support\LegacyReturnRefundActions;
     use RefreshDatabase;
 
     public static function gateMatrix(): array
@@ -118,8 +119,8 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
         $this->assertTrue((new \ReflectionMethod($wallet,'hasActiveReturn'))->invoke($wallet,$f['so']->id));
         $this->assertNotNull($wallet->payoutRestriction($f['seller']->id));
         $this->assertSame($before,$this->financialSnapshot());
-        $this->actingAs($f['admin'])->get(route('admin.return-refunds.show',$r))->assertOk()->assertSee('Pending Admin Review')->assertSee('Finalize decision')->assertSee('Purchased option');
-        $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Purchase evidence reviewed.'])->assertOk();
+        $this->actingAs($f['admin'])->get(route('admin.return-refunds.show',$r))->assertOk()->assertSee('Pending (historical review)')->assertDontSee('Finalize decision')->assertSee('This older request was created under a previous review process')->assertSee('Purchased option');
+        $this->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Purchase evidence reviewed.'])->assertOk();
         $this->assertSame('ADMIN_APPROVED',$r->fresh()->status);
         $this->assertSame($f['admin']->id,$r->fresh()->reviewed_by);
         $this->assertNotNull($r->fresh()->decided_at);
@@ -128,8 +129,8 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
         foreach ([$f['buyer']->id,$f['sellerUser']->id] as $recipient) {
             $this->assertTrue(DB::table('notification_outbox')->where('user_id',$recipient)->where('title','Return/refund decision')->exists());
         }
-        $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Repeated'])->assertOk();
-        $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'REJECTED','reason'=>'Conflicting'])->assertUnprocessable();
+        $this->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Repeated'])->assertOk();
+        $this->legacyAdminDecide($r,['decision'=>'REJECTED','reason'=>'Conflicting'])->assertUnprocessable();
         $this->assertSame($intents,DB::table('notification_outbox')->count());
         $this->assertSame(2,$r->events()->count());
         foreach (['buyer'=>$f['buyer'],'seller'=>$f['sellerUser']] as $role=>$user) {
@@ -158,13 +159,13 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
     public function test_rejection_requires_reason_and_only_an_eligible_admin_can_decide(): void
     {
         $f = $this->purchase(); $before = $this->financialSnapshot(); $r = $this->submit($f);
-        foreach ([$f['buyer'],$f['sellerUser']] as $actor) $this->actingAs($actor)->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Unauthorized'])->assertForbidden();
-        $this->actingAs($f['sellerUser'])->patchJson(route('seller.return-refunds.respond',$r),['recommendation'=>'APPROVE','note'=>'Seller response'])->assertUnprocessable();
+        foreach ([$f['buyer'],$f['sellerUser']] as $actor) $this->actingAs($actor)->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Unauthorized'])->assertForbidden();
+        $this->actingAs($f['sellerUser'])->legacySellerRespond($r,['recommendation'=>'APPROVE','note'=>'Seller response'])->assertUnprocessable();
         $f['admin']->update(['is_suspended'=>true]);
-        $this->actingAs($f['admin'])->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'REJECTED','reason'=>'Suspended'])->assertForbidden();
+        $this->actingAs($f['admin'])->legacyAdminDecide($r,['decision'=>'REJECTED','reason'=>'Suspended'])->assertForbidden();
         $f['admin']->update(['is_suspended'=>false]);
-        $this->actingAs($f['admin'])->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'REJECTED','reason'=>''])->assertUnprocessable()->assertJsonValidationErrors('reason');
-        $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'REJECTED','reason'=>'Evidence does not support this request.'])->assertOk();
+        $this->actingAs($f['admin'])->legacyAdminDecide($r,['decision'=>'REJECTED','reason'=>''])->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $this->legacyAdminDecide($r,['decision'=>'REJECTED','reason'=>'Evidence does not support this request.'])->assertOk();
         $this->actingAs($f['buyer'])->get(route('buyer.return-refunds.show',$r))->assertOk()->assertSee('Rejected')->assertSee('Evidence does not support this request.')->assertDontSee('Chat with Seller');
         $this->assertSame($before,$this->financialSnapshot());
     }
@@ -207,7 +208,7 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
         $r = $this->submit($f);
         $this->assertSame(20000-101-201,$r->refund_minor);
         $this->assertGreaterThan(0,$f['so']->shipping_fee_minor);
-        $this->actingAs($f['admin'])->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Verified purchase discounts.'])->assertOk();
+        $this->actingAs($f['admin'])->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Verified purchase discounts.'])->assertOk();
         $this->assertSame(19698,$r->fresh()->refund_minor);
         $this->assertApprovedAccounting($f,$r,$before);
     }
@@ -250,9 +251,9 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
         $f = $this->purchase(); $r = $this->submit($f);
         $f['shipment']->update(['cod_collected'=>false]);
         $before = $this->financialSnapshot();
-        $this->actingAs($f['admin'])->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Reviewed.'])->assertUnprocessable();
+        $this->actingAs($f['admin'])->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Reviewed.'])->assertUnprocessable();
         $this->assertSame('SUBMITTED',$r->fresh()->status);
-        $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'REJECTED','reason'=>'Purchase evidence could not be verified.'])->assertOk();
+        $this->legacyAdminDecide($r,['decision'=>'REJECTED','reason'=>'Purchase evidence could not be verified.'])->assertOk();
         $this->assertSame('ADMIN_REJECTED',$r->fresh()->status);
         $this->assertSame(20000,$r->fresh()->refund_minor);
         $this->assertSame($before,$this->financialSnapshot());
@@ -275,8 +276,9 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
             config(['returns.admin_review_enabled'=>false]);
         }
         $adminHtml = $this->actingAs($f['admin'])->get(route('admin.return-refunds.show',$r))->assertOk()->getContent();
-        $this->assertSame(!$direct,str_contains($adminHtml,'<fieldset disabled'));
-        $decision = $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>$choice,'reason'=>'Reviewed.']);
+        // Admin pages are read-only monitoring: no decision form in any gate state.
+        $this->assertFalse(str_contains($adminHtml,'Finalize decision'));
+        $decision = $this->legacyAdminDecide($r,['decision'=>$choice,'reason'=>'Reviewed.']);
         if ($direct) $decision->assertOk(); else $decision->assertUnprocessable();
         $this->assertSame($direct ? 'ADMIN_'.$choice : 'SUBMITTED',$r->fresh()->status);
         foreach (['buyer'=>$f['buyer'],'seller'=>$f['sellerUser']] as $role=>$actor) {
@@ -296,20 +298,20 @@ class DirectAdminReturnRefundTest extends IsolatedStorageTestCase
         config(['returns.backend_enabled'=>$financial,'returns.admin_review_enabled'=>$direct]);
         $before = $this->financialSnapshot();
         $this->actingAs($f['admin'])->get(route('admin.return-refunds.show',$r))->assertOk();
-        $seller = $this->actingAs($f['sellerUser'])->patchJson(route('seller.return-refunds.respond',$r),['recommendation'=>'APPROVE','note'=>'Historical recommendation.']);
+        $seller = $this->actingAs($f['sellerUser'])->legacySellerRespond($r,['recommendation'=>'APPROVE','note'=>'Historical recommendation.']);
         if ($financial) $seller->assertOk(); else $seller->assertUnprocessable();
         $receipt = $this->post(route('seller.return-refunds.receive',$r),['inspection_result'=>'ACCEPTED','inspection_note'=>'Historical item received.']);
         if ($financial) $receipt->assertSessionHasNoErrors(); else $receipt->assertSessionHasErrors('request');
         $html = $this->actingAs($f['admin'])->get(route('admin.return-refunds.show',$r))->assertOk()->getContent();
-        $this->assertSame(!$financial,str_contains($html,'<fieldset disabled'));
-        $decision = $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Historical purchase and parcel verified.']);
+        $this->assertFalse(str_contains($html,'Finalize decision'));
+        $decision = $this->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Historical purchase and parcel verified.']);
         if ($financial) {
             $decision->assertOk();
             $this->assertDatabaseCount('return_refund_accounting',1);
             $this->assertDatabaseHas('seller_wallet_entries',['return_refund_request_id'=>$r->id,'type'=>'REFUND_ADJUSTMENT']);
         } else {
             $decision->assertUnprocessable();
-            $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'REJECTED','reason'=>'Disabled historical workflow.'])->assertUnprocessable();
+            $this->legacyAdminDecide($r,['decision'=>'REJECTED','reason'=>'Disabled historical workflow.'])->assertUnprocessable();
             $this->assertSame('SUBMITTED',$r->fresh()->status);
             $this->assertSame('SHIPPED',$w->fresh()->parcel_status);
             $this->assertSame($before,$this->financialSnapshot());

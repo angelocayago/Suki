@@ -26,6 +26,10 @@ class Address extends Model
         'province_code',
         'postal_code',
         'is_default',
+        'latitude',
+        'longitude',
+        'location_accuracy_m',
+        'location_confirmed_at',
     ];
 
     /**
@@ -35,6 +39,9 @@ class Address extends Model
     {
         return [
             'is_default' => 'boolean',
+            'latitude' => 'float',
+            'longitude' => 'float',
+            'location_confirmed_at' => 'datetime',
         ];
     }
 

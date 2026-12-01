@@ -60,7 +60,7 @@ class BuyerOrderCancellationTest extends IsolatedStorageTestCase
             ->assertRedirect(route('buyer.order-details',$order->order_number))->assertSessionHasNoErrors();
         $this->assertSame('CANCELLED',$order->fresh()->status);
         foreach($f['variants'] as $variant)$this->assertSame(10,ProductVariant::withTrashed()->findOrFail($variant->id)->stock);
-        foreach($order->fresh()->sellerOrders as $so){$this->assertSame('cancelled',$so->status);$this->assertSame('cancelled',$so->shipment->status);$this->assertSame(OrderStatus::Placed,$so->workflow_status);}
+        foreach($order->fresh()->sellerOrders as $so){$this->assertSame('cancelled',$so->status);$this->assertSame('unassigned',$so->shipment->status); /* PG shipment status domain has no 'cancelled'; Order/SellerOrder are authoritative. */$this->assertSame(OrderStatus::Placed,$so->workflow_status);}
         $this->assertSame($money,$order->fresh()->only(array_keys($money))); $this->assertSame($items,$order->fresh()->items->toJson());
         $notices=DB::table('notification_outbox')->count();
         $this->post(route($route,$order->order_number),['cancel_reason'=>'changed_mind'])->assertSessionHasNoErrors();

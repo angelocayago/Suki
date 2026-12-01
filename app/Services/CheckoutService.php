@@ -297,7 +297,9 @@ class CheckoutService
                 'delivery_notes' => $address['delivery_notes'] ?? null,
                 'shipping_address' => $address,
                 'placed_at' => $now,
-            ]);
+            ] + (isset($address['latitude'], $address['longitude']) && \App\Support\TrackingSchema::pins()
+                ? ['delivery_latitude' => $address['latitude'], 'delivery_longitude' => $address['longitude']]
+                : []));
 
             foreach ($sellerGroups as $sellerLines) {
                 $seller = $sellerLines->first()['seller'];

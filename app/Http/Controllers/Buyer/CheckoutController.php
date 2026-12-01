@@ -209,7 +209,9 @@ class CheckoutController extends Controller
                 'address_label' => $databaseAddress->label,
                 'delivery_notes' => null,
                 'source_address_id' => $databaseAddress->id,
-            ];
+            ] + (\App\Support\TrackingSchema::pins() && $databaseAddress->latitude !== null && $databaseAddress->longitude !== null
+                ? ['latitude' => (float) $databaseAddress->latitude, 'longitude' => (float) $databaseAddress->longitude]
+                : []);
         }
 
         $sessionAddress = collect($request->session()->get('buyer_addresses', []))

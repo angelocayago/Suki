@@ -43,10 +43,10 @@ class BuyerRefundFundingAssessmentTest extends IsolatedStorageTestCase
     {
         [$f,$r]=$this->fixture();$cod=app(CodRemittanceService::class);$receipt=RiderCodRemittance::sole();
         $providerUser=User::findOrFail($receipt->provider->user_id);
-        $cod->submitRider($receipt,$receipt->rider->user,'synthetic-receipt');$cod->reviewRider($receipt,$providerUser,'ACCEPTED',null);
-        $batch=$cod->submitLogistics($providerUser,[$receipt->id],'synthetic-upstream');$cod->reviewLogistics($batch,$f['admin'],'ACCEPTED',null);
+        $cod->submitRider($receipt,$receipt->rider->user,null,'synthetic-receipt');$cod->reviewRider($receipt,$providerUser,'VERIFIED',null);
+        $batch=$cod->submitLogistics($providerUser,[$receipt->id],'synthetic-upstream');
         $before=$this->snapshot();$assessment=app(BuyerRefundFundingService::class)->assess($r,$f['admin']);
-        $this->assertSame('ACCEPTED',$batch->fresh()->status);$this->assertFalse($assessment['can_credit']);$this->assertSame(0,$assessment['verified_allocatable_minor']);
+        $this->assertSame('VERIFIED',$batch->fresh()->status);$this->assertFalse($assessment['can_credit']);$this->assertSame(0,$assessment['verified_allocatable_minor']);
         $this->invalid(fn()=>app(BuyerRefundFundingService::class)->allocate($r,$f['admin']));$this->assertSame($before,$this->snapshot());
     }
     public function test_unauthorized_suspended_and_forged_in_memory_admins_cannot_assess(): void

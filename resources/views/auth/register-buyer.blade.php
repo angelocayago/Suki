@@ -12,11 +12,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
     <link
-        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap"
         rel="stylesheet"
     >
 
     <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="{{ asset('css/suki-system.css') }}?v={{ @filemtime(public_path('css/suki-system.css')) }}">
 </head>
 
 <body class="min-h-screen bg-[#F8FAF8] font-[Poppins] text-[#1F2937]">
@@ -714,6 +715,8 @@
 
                             <a
                                 href="{{ route('policies.show', 'terms-of-service') }}"
+                                target="_blank"
+                                rel="noopener"
                                 class="text-[#1F6F5B] font-medium hover:underline"
                             >
                                 Terms & Conditions
@@ -723,6 +726,8 @@
 
                             <a
                                 href="{{ route('policies.show', 'privacy-policy') }}"
+                                target="_blank"
+                                rel="noopener"
                                 class="text-[#1F6F5B] font-medium hover:underline"
                             >
                                 Privacy Policy

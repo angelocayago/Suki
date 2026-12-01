@@ -52,8 +52,9 @@ class SimulationSettlementTest extends IsolatedStorageTestCase
         $order->update(['status'=>'DELIVERED','payment_status'=>'PAID']);
         $cod=app(CodRemittanceService::class); $cod->createLiability($shipment->fresh()); $receipt=RiderCodRemittance::sole();
         $providerUser=User::findOrFail($provider->user_id);
-        $cod->submitRider($receipt,$rider->user,'synthetic-only'); $cod->reviewRider($receipt,$providerUser,'ACCEPTED',null);
-        $batch=$cod->submitLogistics($providerUser,[$receipt->id],'synthetic-only'); $cod->reviewLogistics($batch,$admin,'ACCEPTED',null);
+        $cod->submitRider($receipt,$rider->user,null,'synthetic-only'); $cod->reviewRider($receipt,$providerUser,'VERIFIED',null);
+        // Canonical merged COD flow: the provider hub batch is VERIFIED on creation.
+        $cod->submitLogistics($providerUser,[$receipt->id],'synthetic-only');
         $so->update(['workflow_status'=>'COMPLETED','status'=>'completed']);
         $shipment->update(['workflow_status'=>'COMPLETED','status'=>'delivered']);
         app(SellerWalletService::class)->creditCompleted($so->fresh());
@@ -185,7 +186,8 @@ class SimulationSettlementTest extends IsolatedStorageTestCase
     public function test_cap_failure_rolls_back_native_checkout_and_inventory(): void
     {
         // Roll back a complete synthetic setup to obtain its untouched Cart and Seller.
-        DB::beginTransaction(); $this->fixture(false,false); DB::rollBack();
+        // Roll back in finally so a fixture failure cannot leak an open transaction.
+        DB::beginTransaction(); try { $this->fixture(false,false); } finally { DB::rollBack(); }
         config(['simulation_settlement.max_scenario_minor'=>24999]);
         $this->invalid(fn()=>$this->fixture(false,false));
         $this->assertDatabaseCount('orders',0); $this->assertDatabaseCount('simulation_settlements',0);

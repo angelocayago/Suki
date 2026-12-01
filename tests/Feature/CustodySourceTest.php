@@ -17,12 +17,13 @@ class CustodySourceTest extends IsolatedStorageTestCase
         parent::setUp();$this->assertStoragePathIsIsolated();Http::preventStrayRequests();Mail::fake();Notification::fake();Storage::fake('local');Storage::fake('public');
         config(['suki_wallet.enabled'=>true,'suki_wallet.refund_credit_enabled'=>false,'suki_wallet.checkout_enabled'=>false,'returns.backend_enabled'=>false,'returns.admin_review_enabled'=>true,'returns.earning_release_enabled'=>false]);
     }
-    public function fixture(bool $discounted=false,bool $accept=true): array
+    public function fixture(bool $discounted=false): array
     {
         $helper=new BuyerWalletFoundationTest('test_zero_balance_wallet_page_history_and_account_link_are_read_only_and_owned');$f=$helper->purchase($discounted);
         $receipt=RiderCodRemittance::sole();$provider=User::findOrFail($receipt->provider->user_id);$cod=app(CodRemittanceService::class);
-        $cod->submitRider($receipt,$receipt->rider->user,'synthetic-only');$cod->reviewRider($receipt,$provider,'ACCEPTED',null);
-        $batch=$cod->submitLogistics($provider,[$receipt->id],'synthetic-only');if($accept)$cod->reviewLogistics($batch,$f['admin'],'ACCEPTED',null);
+        $cod->submitRider($receipt,$receipt->rider->user,null,'synthetic-only');$cod->reviewRider($receipt,$provider,'VERIFIED',null);
+        // Canonical merged COD flow: the provider hub batch is VERIFIED on creation.
+        $batch=$cod->submitLogistics($provider,[$receipt->id],'synthetic-only');
         return [$f,LogisticsCodRemittanceItem::sole(),$batch,$receipt];
     }
     private function snapshot(): array
@@ -47,11 +48,10 @@ class CustodySourceTest extends IsolatedStorageTestCase
     }
     public function test_missing_acceptance_audit_and_inconsistent_amounts_cannot_register_sources(): void
     {
-        [$f,$item,$batch]=$this->fixture(false,false);$service=app(CustodySourceService::class);$this->invalid(fn()=>$service->record($item,$f['admin']));
-        app(CodRemittanceService::class)->reviewLogistics($batch,$f['admin'],'ACCEPTED',null);
-        foreach(['audit','submission_audit','submission_amount','amount','linkage','collection']as$case){DB::beginTransaction();try{
-            if($case==='audit')DB::table('cod_remittance_audits')->where('action','ADMIN_ACCEPTED')->delete();
-            elseif($case==='submission_audit')DB::table('cod_remittance_audits')->where('action','RIDER_SUBMITTED')->delete();
+        [$f,$item,$batch,$receipt]=$this->fixture();$service=app(CustodySourceService::class);
+        foreach(['unverified_batch','foreign_reviewer','submission_amount','amount','linkage','collection']as$case){DB::beginTransaction();try{
+            if($case==='unverified_batch')DB::table('logistics_cod_remittances')->where('id',$batch->id)->update(['status'=>'SUBMITTED']);
+            elseif($case==='foreign_reviewer')DB::table('rider_cod_remittances')->where('id',$receipt->id)->update(['reviewed_by'=>$f['admin']->id]);
             elseif($case==='submission_amount')DB::table('rider_cod_remittances')->where('shipment_id',$f['shipment']->id)->update(['submitted_minor'=>null]);
             elseif($case==='amount')DB::table('logistics_cod_remittance_items')->where('id',$item->id)->increment('amount_minor');
             elseif($case==='linkage'){
@@ -94,5 +94,46 @@ class CustodySourceTest extends IsolatedStorageTestCase
         DB::table('custody_sources')->delete();
         try{DB::transaction(function()use($item,$f){app(CustodySourceService::class)->record($item,$f['admin']);throw new \RuntimeException('Synthetic enclosing transaction failure');});}catch(\RuntimeException $e){$this->assertSame('Synthetic enclosing transaction failure',$e->getMessage());}
         $this->assertDatabaseCount('custody_sources',0);
+    }
+public function test_legacy_admin_accepted_cod_evidence_still_registers_a_source(): void
+    {
+        [$f,$item,$batch,$receipt]=$this->fixture();$provider=User::findOrFail($receipt->provider->user_id);
+        // Emulate a historical (pre-merge) acceptance: receipt and batch ACCEPTED, batch by an Admin.
+        DB::table('rider_cod_remittances')->where('id',$receipt->id)->update(['status'=>'ACCEPTED']);
+        DB::table('logistics_cod_remittances')->where('id',$batch->id)->update(['status'=>'ACCEPTED','reviewed_by'=>$f['admin']->id]);
+        foreach([[$batch,'ADMIN_ACCEPTED',$f['admin']->id],[$batch,'LOGISTICS_SUBMITTED',$provider->id],[$receipt,'LOGISTICS_ACCEPTED',$provider->id]]as[$subject,$action,$actor])
+            DB::table('cod_remittance_audits')->insert(['subject_type'=>get_class($subject),'subject_id'=>$subject->id,'actor_id'=>$actor,'action'=>$action,'occurred_at'=>now()]);
+        $source=app(CustodySourceService::class)->record($item,$f['admin']);
+        $this->assertSame($f['admin']->id,(int)$source->accepted_by);
+        // The legacy path still requires its Admin acceptance audit.
+        DB::table('custody_sources')->delete();DB::table('cod_remittance_audits')->where('action','ADMIN_ACCEPTED')->delete();
+        $this->invalid(fn()=>app(CustodySourceService::class)->record($item,$f['admin']));
+    }
+
+    public function test_verified_evidence_with_amount_mismatch_or_another_provider_is_rejected(): void
+    {
+        [$f,$item,$batch,$receipt]=$this->fixture();$service=app(CustodySourceService::class);
+        $other=\App\Models\LogisticsProvider::create(['user_id'=>User::factory()->create(['role'=>'logistics'])->id,'name'=>'Foreign provider','slug'=>'foreign-provider','status'=>'approved']);
+        foreach(['amount','batch_provider','shipment_provider']as$case){DB::beginTransaction();try{
+            if($case==='amount')DB::table('rider_cod_remittances')->where('id',$receipt->id)->decrement('accepted_minor');
+            elseif($case==='batch_provider')DB::table('logistics_cod_remittances')->where('id',$batch->id)->update(['logistics_provider_id'=>$other->id]);
+            else DB::table('shipments')->where('id',$f['shipment']->id)->update(['logistics_provider_id'=>$other->id]);
+            $this->invalid(fn()=>$service->record($item,$f['admin']));
+        }finally{DB::rollBack();}}
+        $this->assertDatabaseCount('custody_sources',0);
+    }
+
+    public function test_review_rider_accepts_only_verified_or_discrepancy(): void
+    {
+        // Stored statuses stay VERIFIED/DISCREPANCY. The mobile aliases ACCEPTED/REJECTED map onto them
+        // (see CodRemittanceService::reviewRider); anything else is rejected.
+        [, , , $receipt]=$this->fixture();$provider=User::findOrFail($receipt->provider->user_id);
+        app(CodRemittanceService::class)->reviewRider($receipt,$provider,'ACCEPTED',null);
+        $this->assertSame('VERIFIED',$receipt->fresh()->status,'ACCEPTED is stored as VERIFIED.');
+        foreach(['PAID','anything','']as$status){
+            try{app(CodRemittanceService::class)->reviewRider($receipt,$provider,$status,null);$this->fail("Accepted rider review status $status.");}
+            catch(ValidationException $e){$this->assertArrayHasKey('status',$e->errors());}
+        }
+        $this->assertSame('VERIFIED',$receipt->fresh()->status);
     }
 }

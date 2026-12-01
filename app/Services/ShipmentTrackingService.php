@@ -11,9 +11,15 @@ use Illuminate\Validation\ValidationException;
 
 class ShipmentTrackingService
 {
-    public function update(Shipment $shipment, Rider $rider, float $latitude, float $longitude): Shipment
+    /** Pings kept per shipment for the map trail; older ones are pruned on write. */
+    public const MAX_PINGS_PER_SHIPMENT = 500;
+
+    /**
+     * @param array{accuracy_m?: int|null, heading?: int|null, speed_mps?: float|null} $meta
+     */
+    public function update(Shipment $shipment, Rider $rider, float $latitude, float $longitude, array $meta = []): Shipment
     {
-        return DB::transaction(function () use ($shipment, $rider, $latitude, $longitude) {
+        return DB::transaction(function () use ($shipment, $rider, $latitude, $longitude, $meta) {
             $locked = Shipment::query()->with('sellerOrder.order')->lockForUpdate()->findOrFail($shipment->id);
             $status = $locked->workflow_status;
 
@@ -38,6 +44,20 @@ class ShipmentTrackingService
                     'location_rider_id' => $rider->id,
                     'location_updated_at' => now(),
                 ]);
+
+                if (\App\Support\TrackingSchema::pings()) {
+                    DB::table('shipment_location_pings')->insert([
+                        'shipment_id' => $locked->id, 'rider_id' => $rider->id,
+                        'latitude' => $latitude, 'longitude' => $longitude,
+                        'accuracy_m' => isset($meta['accuracy_m']) ? (int) $meta['accuracy_m'] : null,
+                        'heading' => isset($meta['heading']) ? ((int) round($meta['heading'])) % 360 : null,
+                        'speed_mps' => isset($meta['speed_mps']) ? round((float) $meta['speed_mps'], 2) : null,
+                        'recorded_at' => now(), 'created_at' => now(),
+                    ]);
+                    $cutoff = DB::table('shipment_location_pings')->where('shipment_id', $locked->id)
+                        ->orderByDesc('id')->skip(self::MAX_PINGS_PER_SHIPMENT)->value('id');
+                    if ($cutoff) DB::table('shipment_location_pings')->where('shipment_id', $locked->id)->where('id', '<=', $cutoff)->delete();
+                }
             }
 
             return $locked->fresh();

@@ -52,8 +52,21 @@ class AcademicWalletPaymentTest extends IsolatedStorageTestCase
         $so=$order->sellerOrders()->sole();$sh=$so->shipment;$rider=$source['shipment']->fresh();
         // Fulfillment assignment is synthetic setup. Delivery itself uses the
         // native proof/role validation and shipping-liability service, with no COD.
+        // Delivery requires an accepted last-mile assignment: create and accept it
+        // through the real Logistics/Rider services before dispatch.
+        $area=['region_code'=>'0400000000','city_municipality_code'=>'0403426000','barangay_code'=>'0403426005'];
+        $provider=\App\Models\LogisticsProvider::findOrFail($rider->logistics_provider_id);$riderModel=\App\Models\Rider::findOrFail($rider->rider_id);
+        $hub=\App\Models\LogisticsHub::firstOrCreate(['logistics_provider_id'=>$provider->id,'name'=>'Wallet delivery hub'],['region'=>'CALABARZON','province'=>'Laguna','city'=>'Santa Cruz','barangay'=>'Duhat','is_active'=>true]+$area);
+        $riderModel->update(['logistics_hub_id'=>$hub->id,'availability'=>'ONLINE','approved_at'=>$riderModel->approved_at??now()]);
+        \App\Models\RiderServiceArea::firstOrCreate(['rider_id'=>$riderModel->id,'logistics_provider_id'=>$provider->id,'area_key'=>implode(':',$area)],['is_active'=>true]+$area);
+        $order->update($area);
+        $order->update(['status'=>'ASSIGNED_TO_RIDER']);$so->update(['workflow_status'=>'ASSIGNED_TO_RIDER','status'=>OrderStatus::AssignedToRider->legacySellerStatus()]);
+        $sh->update(['workflow_status'=>'ASSIGNED_TO_RIDER','status'=>OrderStatus::AssignedToRider->legacyShipmentStatus(),'logistics_provider_id'=>$provider->id,'destination_hub_id'=>$hub->id,'rider_id'=>null]);
+        $workflow=app(\App\Services\OrderWorkflowService::class);
+        $workflow->reassignDeliveryRider($so->fresh(),$provider,User::findOrFail($provider->user_id),$riderModel->fresh());
+        $workflow->acceptDelivery($so->fresh(),$riderModel->fresh());
         $order->update(['status'=>'OUT_FOR_DELIVERY','out_for_delivery_at'=>now()]);$so->update(['workflow_status'=>'OUT_FOR_DELIVERY','status'=>'shipped','out_for_delivery_at'=>now()]);
-        $sh->update(['workflow_status'=>'OUT_FOR_DELIVERY','status'=>OrderStatus::OutForDelivery->legacyShipmentStatus(),'logistics_provider_id'=>$rider->logistics_provider_id,'rider_id'=>$rider->rider_id]);
+        $sh->update(['workflow_status'=>'OUT_FOR_DELIVERY','status'=>OrderStatus::OutForDelivery->legacyShipmentStatus()]);
         app(\App\Services\DeliveryCompletionService::class)->deliver($so->fresh(),User::findOrFail($rider->delivered_by),[
             'proof_photo'=>\Illuminate\Http\UploadedFile::fake()->image('academic-wallet-delivery.jpg'),
             'received_by'=>'Synthetic Buyer',

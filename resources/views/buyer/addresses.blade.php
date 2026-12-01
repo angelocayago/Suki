@@ -626,6 +626,24 @@
                     </div>
 
 
+                    {{-- MAP PIN (optional; shown once the tracking migration is applied) --}}
+                    @if(\App\Support\TrackingSchema::pins())
+                    <div class="md:col-span-2" data-pin-section>
+                        <p class="mb-1 block text-sm font-medium text-gray-700">Pin your exact location <span class="font-normal text-gray-400">(Optional)</span></p>
+                        <p class="mb-3 text-xs text-gray-500">Helps your rider find you and lets you follow the delivery route. Tap the map or use your current location, then drag the pin to adjust.</p>
+                        <div id="address-pin-map" class="suki-map h-56 ring-1 ring-gray-200"><p>Map loads when you open this form.</p></div>
+                        <div class="mt-3 flex flex-wrap items-center gap-2">
+                            <button type="button" id="address-pin-locate" class="suki-btn suki-btn-outline"><i data-lucide="locate-fixed" class="h-4 w-4" aria-hidden="true"></i> Use my current location</button>
+                            <button type="button" id="address-pin-clear" class="suki-btn suki-btn-outline" hidden><i data-lucide="x" class="h-4 w-4" aria-hidden="true"></i> Remove pin</button>
+                            <p id="address-pin-state" class="text-xs text-gray-600" aria-live="polite">No pin set.</p>
+                        </div>
+                        <input type="hidden" name="latitude" value="{{ old('latitude') }}">
+                        <input type="hidden" name="longitude" value="{{ old('longitude') }}">
+                        <input type="hidden" name="location_accuracy_m" value="{{ old('location_accuracy_m') }}">
+                        @error('latitude')<p class="mt-1 text-xs text-red-500">{{ $message }}</p>@enderror
+                    </div>
+                    @endif
+
                     {{-- HOUSE NUMBER --}}
                     <div>
 
@@ -936,5 +954,81 @@
     })();
 
 </script>
+
+@if(\App\Support\TrackingSchema::pins())
+@include('partials.delivery-map-assets')
+<script>
+(() => {
+    const section = document.querySelector('[data-pin-section]');
+    if (!section) return;
+    const form = section.closest('form');
+    const lat = form.elements.latitude, lng = form.elements.longitude, acc = form.elements.location_accuracy_m;
+    const el = document.getElementById('address-pin-map'), state = document.getElementById('address-pin-state');
+    const locateBtn = document.getElementById('address-pin-locate'), clearBtn = document.getElementById('address-pin-clear');
+    const PH = { minLat: 4.2, maxLat: 21.5, minLng: 116, maxLng: 127 };
+    let map = null, marker = null;
+
+    const inPh = (a, b) => a >= PH.minLat && a <= PH.maxLat && b >= PH.minLng && b <= PH.maxLng;
+    const describe = () => {
+        const has = lat.value !== '' && lng.value !== '';
+        clearBtn.hidden = !has;
+        state.textContent = has ? `Pinned at ${(+lat.value).toFixed(5)}, ${(+lng.value).toFixed(5)}${acc.value ? ` (±${acc.value} m)` : ''}` : 'No pin set.';
+    };
+    const setPin = (a, b, accuracy) => {
+        if (!inPh(a, b)) { state.textContent = 'That location is outside the Philippines. Please pin your delivery address.'; return; }
+        lat.value = a.toFixed(7); lng.value = b.toFixed(7); acc.value = accuracy ? Math.round(accuracy) : '';
+        if (map) {
+            if (!marker) {
+                marker = L.marker([a, b], { draggable: true, keyboard: true, title: 'Delivery pin' }).addTo(map);
+                marker.on('dragend', () => { const p = marker.getLatLng(); setPin(p.lat, p.lng, null); });
+            } else marker.setLatLng([a, b]);
+            map.setView([a, b], Math.max(map.getZoom(), 16));
+        }
+        describe();
+    };
+    const clearPin = () => {
+        lat.value = lng.value = acc.value = '';
+        if (marker && map) { map.removeLayer(marker); marker = null; }
+        describe();
+    };
+    const ensureMap = () => {
+        if (!window.L) { el.innerHTML = '<p>The map could not load. You can still use your current location.</p>'; return; }
+        if (!map) {
+            el.textContent = ''; el.classList.add('suki-map-ready');
+            // Initial view only (Metro Manila); no pin is placed until the buyer chooses one.
+            map = L.map(el, { scrollWheelZoom: false }).setView([14.5995, 120.9842], 11);
+            L.tileLayer(@json(config('services.maps.tile_url')), { maxZoom: 19, attribution: @json(config('services.maps.tile_attribution')) }).addTo(map);
+            map.on('click', e => setPin(e.latlng.lat, e.latlng.lng, null));
+        }
+        setTimeout(() => map.invalidateSize(), 150);
+        if (lat.value !== '' && lng.value !== '') setPin(+lat.value, +lng.value, acc.value ? +acc.value : null);
+    };
+
+    locateBtn.addEventListener('click', () => {
+        if (!navigator.geolocation) { state.textContent = 'This device cannot share its location. Tap the map instead.'; return; }
+        state.textContent = 'Finding your location…';
+        navigator.geolocation.getCurrentPosition(
+            pos => setPin(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+            err => { state.textContent = err.code === 1 ? 'Location permission is off. Tap the map to place your pin instead.' : 'Could not get your location. Tap the map instead.'; },
+            { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+        );
+    });
+    clearBtn.addEventListener('click', clearPin);
+
+    // Hook the existing modal openers.
+    const openAdd = window.openAddressModal, openEdit = window.openEditAddress;
+    window.openAddressModal = (...args) => { const r = openAdd(...args); clearPin(); ensureMap(); return r; };
+    window.openEditAddress = async (encoded, ...rest) => {
+        const r = await openEdit(encoded, ...rest);
+        const address = JSON.parse(encoded);
+        clearPin();
+        if (address.latitude != null && address.longitude != null) { lat.value = address.latitude; lng.value = address.longitude; }
+        ensureMap(); describe();
+        return r;
+    };
+    describe();
+})();
+</script>
+@endif
 
 @endsection

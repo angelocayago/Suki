@@ -48,7 +48,7 @@
     >
 
     <link
-        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap"
         rel="stylesheet"
     >
 
@@ -64,6 +64,7 @@
 
     @stack('styles')
 
+    <link rel="stylesheet" href="{{ asset('css/suki-system.css') }}?v={{ @filemtime(public_path('css/suki-system.css')) }}">
 </head>
 
 
@@ -962,8 +963,7 @@
             p-4
             sm:p-5
             xl:p-6
-        "
-    >
+        " data-suki-main>
 
         @yield('content')
 

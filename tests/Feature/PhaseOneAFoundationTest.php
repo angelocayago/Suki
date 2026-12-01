@@ -51,7 +51,7 @@ class PhaseOneAFoundationTest extends TestCase
 
         $this->assertDatabaseMissing('users', ['email' => 'test@example.com']);
         $this->assertDatabaseHas('roles', ['name' => 'buyer']);
-        $this->assertDatabaseHas('categories', ['slug' => 'electronics']);
+        $this->assertDatabaseHas('categories', ['slug' => 'electronics-gadgets']);
     }
 
     public function test_seller_has_an_authoritative_category_and_keeps_legacy_pivot_compatibility(): void

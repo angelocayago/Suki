@@ -907,6 +907,7 @@ Settings
                         "
 
                     >{{ $settings['terms_of_service'] ?? '' }}</textarea>
+                    <p class="mt-1 text-xs text-gray-500">Leave empty to use the built-in default policy.</p>
 
 
                 </div>
@@ -952,6 +953,7 @@ Settings
                         "
 
                     >{{ $settings['privacy_policy'] ?? '' }}</textarea>
+                    <p class="mt-1 text-xs text-gray-500">Leave empty to use the built-in default policy.</p>
 
 
                 </div>
@@ -959,11 +961,13 @@ Settings
                 <div>
                     <label class="block text-sm font-medium text-gray-600 mb-2">Shipping Policy</label>
                     <textarea name="shipping_policy" rows="5" class="w-full border border-[#D6DFDA] rounded-xl px-4 py-3 text-sm">{{ $settings['shipping_policy'] ?? '' }}</textarea>
+                    <p class="mt-1 text-xs text-gray-500">Leave empty to use the built-in default policy.</p>
                 </div>
 
                 <div>
                     <label class="block text-sm font-medium text-gray-600 mb-2">Returns / Refund Policy</label>
                     <textarea name="returns_refund_policy" rows="5" class="w-full border border-[#D6DFDA] rounded-xl px-4 py-3 text-sm">{{ $settings['returns_refund_policy'] ?? '' }}</textarea>
+                    <p class="mt-1 text-xs text-gray-500">Leave empty to use the built-in default policy.</p>
                 </div>
 
 

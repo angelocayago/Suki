@@ -8,10 +8,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\{DB,Http,Mail,Notification,Schema,Storage};
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\IsolatedStorageTestCase;
+use Tests\Support\SellerReturnFixtures;
 
 class BuyerReturnWaybillTest extends IsolatedStorageTestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, SellerReturnFixtures;
 
     protected function setUp(): void
     {
@@ -27,12 +28,13 @@ class BuyerReturnWaybillTest extends IsolatedStorageTestCase
         $f['order']->update(['recipient_name'=>'Original Buyer','street_address'=>'12 Purchased Street','barangay'=>'Buyer Barangay','municipality'=>'Buyer City','province'=>'Buyer Province','postal_code'=>'4000']);
         $f['address']=Address::create(['user_id'=>$f['sellerUser']->id,'label'=>'Store pickup','recipient'=>'Seller contact','phone'=>'PRIVATE-PHONE','line1'=>'34 Return Street','barangay'=>'Seller Barangay','city'=>'Seller City','province'=>'Seller Province','postal_code'=>'5000']);
         $f['seller']->update(['pickup_address_id'=>$f['address']->id]);
-        return $f;
+        // A valid active hub and complete return address let the Seller authorize pickup.
+        return $this->withReturnLogistics($f);
     }
 
     public function request(array $f,bool $approve=true): ReturnRefundRequest
     {
-        $r=app(ReturnRefundService::class)->submitForSeller($f['buyer'],$f['item'],['type'=>'RETURN','quantity'=>2,'reason'=>'Damaged','description'=>'Private concern not for the parcel label']);
+        $r=$this->ensureReturnWorkflow(app(ReturnRefundService::class)->submitForSeller($f['buyer'],$f['item'],['type'=>'RETURN','quantity'=>2,'reason'=>'Damaged','description'=>'Private concern not for the parcel label']));
         if($approve)app(ReturnRefundService::class)->sellerDecide($r,$f['sellerUser'],'APPROVED','Seller accepted return.');
         return $r->fresh();
     }
@@ -85,8 +87,8 @@ class BuyerReturnWaybillTest extends IsolatedStorageTestCase
         $f=$this->purchase();$r=$this->request($f,$case!=='pending'&&$case!=='rejected');
         if($case==='rejected')app(ReturnRefundService::class)->sellerDecide($r,$f['sellerUser'],'REJECTED','Not accepted.');
         if(in_array($case,['ADMIN_REVIEW','FINANCIAL'],true)){$r->workflow_mode=$case;$r->save();}
-        if($case==='missing-history')$r->events()->where('action','SELLER_APPROVED')->delete();
-        if($case==='wrong-actor')$r->events()->where('action','SELLER_APPROVED')->update(['actor_id'=>$f['admin']->id]);
+        if($case==='missing-history')$r->events()->where('action','RETURN_AUTHORIZED')->delete();
+        if($case==='wrong-actor')$r->events()->where('action','RETURN_AUTHORIZED')->update(['actor_id'=>$f['admin']->id]);
         if($case==='wrong-owner')$r->update(['seller_id'=>\App\Models\Seller::create(['user_id'=>User::factory()->create(['role'=>'seller'])->id,'name'=>'Foreign','slug'=>'foreign','status'=>'approved'])->id]);
         if($case==='partial-quantity')$r->update(['quantity'=>1]);
         $this->actingAs($f['buyer'])->get(route('buyer.return-refunds.show',$r))->assertOk()->assertDontSee('Print Return Waybill');

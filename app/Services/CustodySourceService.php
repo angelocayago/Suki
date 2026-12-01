@@ -50,11 +50,18 @@ class CustodySourceService
             if((int)$so->seller_id!==(int)$seller->id||(int)$so->order_id!==(int)$order->id||!$shipment
                 ||(int)$upstream->logistics_cod_remittance_id!==(int)$batch->id||(int)$receipt->seller_order_id!==(int)$so->id
                 ||(int)$receipt->shipment_id!==(int)$shipment->id||(int)$receipt->logistics_provider_id!==(int)$batch->logistics_provider_id
-                ||$receipt->status!=='ACCEPTED'||$batch->status!=='ACCEPTED'||!$batch->reviewed_at||!$receipt->reviewed_at||!$batch->submitted_at||!$receipt->submitted_at)
+                ||(int)$shipment->logistics_provider_id!==(int)$receipt->logistics_provider_id
+                ||!$batch->reviewed_at||!$receipt->reviewed_at||!$batch->submitted_at||!$receipt->submitted_at)
                 $this->invalid('Accepted, correctly linked upstream settlement evidence is required.');
-            $providerUserId=$batch->provider?->user_id;$acceptedBy=User::find($batch->reviewed_by);
-            if(!$acceptedBy?->isAdmin()||!$providerUserId||(int)$receipt->reviewed_by!==(int)$providerUserId)$this->invalid('Settlement acceptance actor linkage requires reconciliation.');
-            foreach([[$batch,'ADMIN_ACCEPTED',$batch->reviewed_by],[$batch,'LOGISTICS_SUBMITTED',$providerUserId],[$receipt,'LOGISTICS_ACCEPTED',$receipt->reviewed_by],[$receipt,'RIDER_SUBMITTED',$receipt->rider?->user_id]]as[$subject,$action,$actorId]){
+            $providerUserId=$batch->provider?->user_id;
+            if(!$providerUserId||(int)$receipt->reviewed_by!==(int)$providerUserId)$this->invalid('Settlement acceptance actor linkage requires reconciliation.');
+            // Merged (canonical) COD flow: the shipment's own Logistics provider
+            // verifies the rider receipt and creates a hub batch VERIFIED on creation.
+            $merged=$receipt->status==='VERIFIED'&&$batch->status==='VERIFIED'&&(int)$batch->reviewed_by===(int)$providerUserId;
+            // Legacy flow: rider receipt and batch ACCEPTED, the batch by an Admin.
+            $legacy=$receipt->status==='ACCEPTED'&&$batch->status==='ACCEPTED'&&User::find($batch->reviewed_by)?->isAdmin();
+            if(!$merged&&!$legacy)$this->invalid('Accepted, correctly linked upstream settlement evidence is required.');
+            if($legacy)foreach([[$batch,'ADMIN_ACCEPTED',$batch->reviewed_by],[$batch,'LOGISTICS_SUBMITTED',$providerUserId],[$receipt,'LOGISTICS_ACCEPTED',$receipt->reviewed_by],[$receipt,'RIDER_SUBMITTED',$receipt->rider?->user_id]]as[$subject,$action,$actorId]){
                 if(!$actorId||DB::table('cod_remittance_audits')->where('subject_type',get_class($subject))->where('subject_id',$subject->id)->where('action',$action)->where('actor_id',$actorId)->count()!==1)
                     $this->invalid('An authorized remittance acceptance audit is missing.');
             }

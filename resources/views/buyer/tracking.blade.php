@@ -13,49 +13,44 @@
     @endif
     <div id="package-tracking">@include('buyer.partials.order-tracking')</div>
     <section class="min-w-0 rounded-2xl border border-gray-200 bg-white p-5" aria-label="Selected package location">
-        <h2 class="font-bold text-gray-900">Live delivery tracking</h2>
-        <p class="mt-1 break-words text-sm text-gray-700">{{ $sellerOrder->seller?->name ?? 'Store unavailable' }} · {{ $sellerOrder->shipment?->tracking_code ?? 'Shipment pending' }}</p>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+                <h2 class="font-bold text-gray-900">Live delivery tracking</h2>
+                <p class="mt-1 break-words text-sm text-gray-700">{{ $sellerOrder->seller?->name ?? 'Store unavailable' }} · {{ $sellerOrder->shipment?->tracking_code ?? 'Shipment pending' }}</p>
+            </div>
+            <span id="tracking-live" class="suki-map-status" data-tone="idle" role="status" aria-live="polite">Live location not available</span>
+        </div>
         <p id="tracking-status" class="mt-2 text-sm text-gray-700"></p>
         <p id="tracking-error" role="alert" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950" hidden></p>
-        <div id="tracking-map" class="mt-5 flex h-72 items-center justify-center rounded-xl bg-[#EEF8F3] p-4 text-center text-sm text-gray-700">Live location is not available for this package yet.</div>
-        <p id="tracking-updated" class="mt-3 text-xs text-gray-600">Location time not recorded.</p>
+        <div id="tracking-map" class="suki-map mt-5 h-80" aria-label="Map of your delivery: rider position, route and your address"><p>Live location is not available for this package yet.</p></div>
+        <p id="tracking-meta" class="mt-3 text-sm font-medium text-[#155244]" aria-live="polite"></p>
+        <p id="tracking-updated" class="mt-1 text-xs text-gray-600">Location time not recorded.</p>
         <p id="tracking-location-state" class="mt-2 text-xs text-gray-600">Locations are last reported positions, not continuous live movement.</p>
     </section>
 </div></div>
 @php
-    $initialTracking = ['status' => \App\Support\BuyerOrderTracking::status($sellerOrder->shipment ?? $sellerOrder), 'terminal' => $tracking['cancelled'] || in_array(\App\Support\BuyerOrderTracking::status($sellerOrder->shipment ?? $sellerOrder), ['CANCELLED', 'DELIVERED', 'COMPLETED', 'RTS_COMPLETED'], true), 'status_label' => \App\Support\BuyerOrderTracking::label($tracking['cancelled'] ? 'CANCELLED' : \App\Support\BuyerOrderTracking::status($sellerOrder->shipment ?? $sellerOrder)), 'latitude' => $sellerOrder->shipment?->current_latitude === null ? null : (float) $sellerOrder->shipment?->current_latitude, 'longitude' => $sellerOrder->shipment?->current_longitude === null ? null : (float) $sellerOrder->shipment?->current_longitude, 'updated_at' => $sellerOrder->shipment?->location_updated_at?->toIso8601String()];
+    $initialTracking = ['status' => \App\Support\BuyerOrderTracking::status($sellerOrder->shipment ?? $sellerOrder), 'terminal' => $tracking['cancelled'] || in_array(\App\Support\BuyerOrderTracking::status($sellerOrder->shipment ?? $sellerOrder), ['CANCELLED', 'DELIVERED', 'COMPLETED', 'RTS_COMPLETED'], true), 'status_label' => \App\Support\BuyerOrderTracking::label($tracking['cancelled'] ? 'CANCELLED' : \App\Support\BuyerOrderTracking::status($sellerOrder->shipment ?? $sellerOrder)), 'latitude' => $sellerOrder->shipment?->current_latitude === null ? null : (float) $sellerOrder->shipment?->current_latitude, 'longitude' => $sellerOrder->shipment?->current_longitude === null ? null : (float) $sellerOrder->shipment?->current_longitude, 'updated_at' => $sellerOrder->shipment?->location_updated_at?->toIso8601String(), 'map' => $sellerOrder->shipment ? \App\Support\DeliveryMapPresenter::present($sellerOrder->shipment, 'buyer') : null];
 @endphp
 @push('scripts')
-@if(config('services.maptiler.style_url'))
-<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-@endif
+@include('partials.delivery-map-assets')
 <script>
 (() => {
 const trackingUrl = @json($sellerOrder->shipment ? route('buyer.seller-order.tracking-data', [$order, $sellerOrder]) : null);
 const initialTracking = @json($initialTracking);
-const mapStyleUrl = @json(config('services.maptiler.style_url'));
 const mapElement = document.getElementById('tracking-map');
+const deliveryMap = new SukiDeliveryMap(mapElement, {
+    viewer: 'buyer',
+    statusElement: document.getElementById('tracking-live'),
+    metaElement: document.getElementById('tracking-meta'),
+});
 const updated = document.getElementById('tracking-updated');
 const error = document.getElementById('tracking-error');
 const locationState = document.getElementById('tracking-location-state');
-let liveMap = null, riderMarker = null, timer = null, inFlight = false, stopped = false, failures = 0;
+let timer = null, inFlight = false, stopped = false, failures = 0;
 const sessionMessage = 'Your session expired. Please refresh the page or log in again.';
 function schedule() {
     clearTimeout(timer);
     if (!stopped && trackingUrl && !document.hidden) timer = setTimeout(refreshTracking, Math.min(60000, 15000 * (2 ** Math.min(failures, 2))));
-}
-function updateMap(latitude, longitude) {
-    if (!mapStyleUrl || !window.maplibregl) { mapElement.textContent = `Last reported rider location: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`; return; }
-    if (!liveMap) {
-        mapElement.textContent = '';
-        liveMap = new maplibregl.Map({container:mapElement, style:mapStyleUrl, center:[longitude,latitude], zoom:14});
-        liveMap.addControl(new maplibregl.NavigationControl(), 'top-right');
-        riderMarker = new maplibregl.Marker({color:'#1F6F5B'}).setLngLat([longitude,latitude]).addTo(liveMap);
-    } else {
-        riderMarker.setLngLat([longitude,latitude]);
-        liveMap.easeTo({center:[longitude,latitude], duration:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 500});
-    }
 }
 function render(data) {
     // Terminal handling must run even when the response has no coordinates.
@@ -67,8 +62,10 @@ function render(data) {
         packages.innerHTML = data.tracking_html;
         packages.querySelectorAll('details').forEach(item => item.open = Boolean(expanded.get(item.dataset.trackingActivity)));
     }
-    locationState.textContent = stopped ? 'Tracking has ended. Any location shown is the last known position.' : 'Locations are last reported positions, not continuous live movement.';
-    if (Number.isFinite(data.latitude) && Number.isFinite(data.longitude)) updateMap(data.latitude,data.longitude);
+    locationState.textContent = stopped
+        ? 'Tracking has ended. Any location shown is the last known position.'
+        : 'The truck moves only when the rider’s phone reports a new GPS position. Routes and times are estimates.';
+    if (data.map) deliveryMap.update(data.map);
     const date = data.updated_at ? new Date(data.updated_at) : null;
     updated.replaceChildren();
     if (date && !Number.isNaN(date.getTime())) {

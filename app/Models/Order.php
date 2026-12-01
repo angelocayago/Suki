@@ -66,6 +66,8 @@ class Order extends Model
         'reference',
         'total_minor',
         'shipping_address',
+        'delivery_latitude',
+        'delivery_longitude',
     ];
 
     protected function casts(): array

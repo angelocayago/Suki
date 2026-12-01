@@ -37,7 +37,7 @@
     >
 
     <link
-        href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap"
         rel="stylesheet"
     >
 
@@ -131,6 +131,7 @@
     <style>
         .seller-sidebar-shell .seller-header-icon { width:36px; height:36px; border-radius:8px; }
     </style>
+    <link rel="stylesheet" href="{{ asset('css/suki-system.css') }}?v={{ @filemtime(public_path('css/suki-system.css')) }}">
 </head>
 
 
@@ -207,6 +208,7 @@
                 ],
                 'Account' => [
                     ['seller.store.profile', 'Store Profile', 'store', 'seller.store.*'],
+                    ['seller.categories.index', 'Store Categories', 'layers', 'seller.categories.*'],
                     ['seller.profile', 'My Profile', 'user-round', 'seller.profile*'],
                     ['buyer.shop', 'View Marketplace', 'external-link', 'buyer.shop'],
                 ],
@@ -421,8 +423,7 @@
                    px-4 py-6
                    sm:px-6
                    lg:px-8
-                   lg:py-8"
-        >
+                   lg:py-8" data-suki-main>
 
             @yield('content')
 

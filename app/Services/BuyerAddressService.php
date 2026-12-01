@@ -30,6 +30,13 @@ class BuyerAddressService
             'street' => ['required', 'string', 'max:255'],
             'postal_code' => ['nullable', 'string', 'max:20'],
             'label' => ['required', 'string', 'max:50'],
+            // Optional map pin. Both or neither; bounded to the Philippines.
+            'latitude' => ['nullable', 'required_with:longitude', 'numeric', 'between:4.2,21.5'],
+            'longitude' => ['nullable', 'required_with:latitude', 'numeric', 'between:116.0,127.0'],
+            'location_accuracy_m' => ['nullable', 'integer', 'min:0', 'max:100000'],
+        ], [
+            'latitude.between' => 'The pinned location must be inside the Philippines.',
+            'longitude.between' => 'The pinned location must be inside the Philippines.',
         ])->validate();
         $resolved = $this->locations->resolve($data);
 
@@ -40,6 +47,22 @@ class BuyerAddressService
             'city' => $resolved['municipality'], 'city_municipality_code' => $resolved['city_municipality_code'],
             'province' => $resolved['province'], 'province_code' => $resolved['province_code'],
             'postal_code' => $resolved['postal_code'] ?? null,
+        ] + $this->pin($input, $data);
+    }
+
+    /** Pin columns are written only after the tracking migration, and only when the form sent them. */
+    private function pin(array $input, array $data): array
+    {
+        if (! \App\Support\TrackingSchema::pins() || ! array_key_exists('latitude', $input)) {
+            return [];
+        }
+        $set = isset($data['latitude'], $data['longitude']);
+
+        return [
+            'latitude' => $set ? round((float) $data['latitude'], 7) : null,
+            'longitude' => $set ? round((float) $data['longitude'], 7) : null,
+            'location_accuracy_m' => $set && isset($data['location_accuracy_m']) ? (int) $data['location_accuracy_m'] : null,
+            'location_confirmed_at' => $set ? now() : null,
         ];
     }
 
@@ -98,6 +121,8 @@ class BuyerAddressService
             'barangay' => $address->barangay, 'barangay_code' => $address->barangay_code,
             'street' => $address->line1, 'postal_code' => $address->postal_code,
             'label' => $address->label, 'is_default' => (bool) $address->is_default,
+            'latitude' => $address->latitude !== null ? (float) $address->latitude : null,
+            'longitude' => $address->longitude !== null ? (float) $address->longitude : null,
         ];
     }
 }

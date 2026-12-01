@@ -156,20 +156,13 @@
 @endphp
 
 @if($liveTrackedDelivery)
-    <div id="live-tracking-state" class="mb-4 rounded-xl border border-[#DDF3EC] bg-[#EEF8F3] px-4 py-3 text-sm text-[#155244]">
-        Live location is preparing for your active delivery.
-    </div>
-    @push('scripts')
-    <script>
-    (() => {
-      const state = document.getElementById('live-tracking-state');
-      const endpoint = @json(route('rider.shipments.location.store', $liveTrackedDelivery['shipment_id']));
-      const send = position => fetch(endpoint, {method:'POST', headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('meta[name="csrf-token"]')?.content}, body:JSON.stringify({latitude:position.coords.latitude, longitude:position.coords.longitude})}).then(r => { if (!r.ok) throw new Error(); state.textContent='Live location is active for this delivery.'; }).catch(() => state.textContent='Location update unavailable. Check permission and connection.');
-      if (!navigator.geolocation) { state.textContent='This device does not support live location.'; return; }
-      navigator.geolocation.watchPosition(send, () => state.textContent='Location permission is required to share active delivery updates.', {enableHighAccuracy:true, maximumAge:10000, timeout:15000});
-    })();
-    </script>
-    @endpush
+    {{-- Location is shared from the delivery map after an explicit tap (no automatic GPS prompt here). --}}
+    <a href="{{ route('rider.shipments.map', $liveTrackedDelivery['shipment_id']) }}"
+       class="mb-4 flex items-center gap-3 rounded-xl border border-[#BFE3D1] bg-[#EEF8F3] px-4 py-3 text-sm text-[#155244] transition hover:border-[#1F6F5B] hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F6F5B]">
+        <span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#173F35] text-white" aria-hidden="true"><i data-lucide="navigation" class="h-4 w-4"></i></span>
+        <span class="min-w-0 flex-1"><strong class="block">You have an active delivery</strong>Open the delivery map to see the route and share your live location with the customer.</span>
+        <i data-lucide="chevron-right" class="h-4 w-4 shrink-0" aria-hidden="true"></i>
+    </a>
 @endif
 
 @push('scripts')
@@ -436,7 +429,12 @@ document.querySelectorAll('[data-copy-address]').forEach(button => button.addEve
                                         <span class="font-medium">Address:</span>
                                         {{ $order['address'] }}
                                     </p>
-                                    <button type="button" data-copy-address="{{ $order['navigation_address'] ?? $order['address'] }}" class="text-xs font-semibold text-[#1F6F5B] underline">Copy address for navigation</button>
+                                    <div class="flex flex-wrap items-center gap-3">
+                                        <button type="button" data-copy-address="{{ $order['navigation_address'] ?? $order['address'] }}" class="text-xs font-semibold text-[#1F6F5B] underline">Copy address for navigation</button>
+                                        @if(!empty($order['shipment_id']) && in_array($status, ['assigned_to_rider', 'out_for_delivery', 'ready_for_pickup', 'picked_up'], true))
+                                            <a href="{{ route('rider.shipments.map', $order['shipment_id']) }}" class="inline-flex items-center gap-1 text-xs font-semibold text-[#173F35] underline"><i data-lucide="map" class="h-3.5 w-3.5" aria-hidden="true"></i>Open map</a>
+                                        @endif
+                                    </div>
                                 @endif
                                 @if(in_array($status, ['ready_for_pickup', 'picked_up'], true) && !empty($order['pickup_address']))
                                     <p class="mt-2 text-sm text-gray-600"><span class="font-medium">Pickup:</span> {{ $order['pickup_address'] }}</p>

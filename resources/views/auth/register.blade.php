@@ -25,11 +25,12 @@ Register - SUKI SHOP
 
 
 <link
-href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap"
 rel="stylesheet"
 >
 
 
+    <link rel="stylesheet" href="{{ asset('css/suki-system.css') }}?v={{ @filemtime(public_path('css/suki-system.css')) }}">
 </head>
 
 
@@ -98,7 +99,7 @@ Log in
 
 
 
-<main class="px-6 py-16">
+<main class="px-6 py-16" data-suki-main>
 
 
 <div class="mx-auto max-w-5xl">

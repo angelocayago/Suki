@@ -10,10 +10,12 @@ use Illuminate\Support\Facades\{DB,Http,Mail,Notification,Storage};
 use Illuminate\Validation\ValidationException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\IsolatedStorageTestCase;
+use Tests\Support\SellerReturnFixtures;
 
 class SellerReviewReturnRefundTest extends IsolatedStorageTestCase
 {
-    use RefreshDatabase;
+    use \Tests\Support\LegacyReturnRefundActions;
+    use RefreshDatabase, SellerReturnFixtures;
 
     protected function setUp(): void
     {
@@ -26,14 +28,16 @@ class SellerReviewReturnRefundTest extends IsolatedStorageTestCase
     private function purchase(bool $discounted=false): array
     {
         // Reuse the existing synthetic, verified COD purchase fixture, not live data.
-        return (new DirectAdminReturnRefundTest('test_direct_approval_is_private_idempotent_and_records_one_wallet_adjustment_without_payment_or_restock'))->purchase($discounted);
+        // Add a valid Seller return address and active hub so RETURN submissions can be authorized.
+        return $this->withReturnLogistics((new DirectAdminReturnRefundTest('test_direct_approval_is_private_idempotent_and_records_one_wallet_adjustment_without_payment_or_restock'))->purchase($discounted));
     }
 
-    private function data(): array { return ['type'=>'RETURN','quantity'=>2,'reason'=>'Damaged item','description'=>'Received a damaged purchased item.','confirmed'=>1]; }
+    private function data(string $type='RETURN'): array { return ['type'=>$type,'quantity'=>2,'reason'=>'Damaged item','description'=>'Received a damaged purchased item.','confirmed'=>1]; }
 
-    private function submit(array $f,bool $proof=true): ReturnRefundRequest
+    /** Defaults to Refund only: the Seller approval itself is the refund decision. */
+    private function submit(array $f,bool $proof=true,string $type='REFUND'): ReturnRefundRequest
     {
-        $data=$this->data()+['workflow_mode'=>'ADMIN_REVIEW','seller_id'=>999999];
+        $data=$this->data($type)+['workflow_mode'=>'ADMIN_REVIEW','seller_id'=>999999];
         if($proof)$data['file']=UploadedFile::fake()->image('proof.png');
         $this->actingAs($f['buyer'])->post(route('buyer.return-refunds.store',$f['item']),$data)->assertSessionHasNoErrors()->assertRedirect();
         return ReturnRefundRequest::sole();
@@ -65,7 +69,7 @@ class SellerReviewReturnRefundTest extends IsolatedStorageTestCase
         $this->patchJson(route('seller.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Unauthorized'])->assertNotFound();
         $this->get(route('return-refunds.evidence.show',[$r,$evidence]))->assertForbidden();
         $this->actingAs($f['admin'])->get(route('admin.return-refunds.show',$r))->assertOk()->assertSee('Admin monitoring is read-only')->assertDontSee('Finalize Seller decision')->assertDontSee('Finalize decision');
-        $this->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Admin bypass'])->assertForbidden();
+        $this->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Admin bypass'])->assertForbidden();
         $this->actingAs($f['buyer'])->patchJson(route('seller.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Buyer bypass'])->assertForbidden();
         $this->decide($f,$r)->assertOk();$intents=DB::table('notification_outbox')->count();
         $this->decide($f,$r)->assertOk();$this->decide($f,$r,'REJECTED')->assertUnprocessable();
@@ -123,7 +127,7 @@ class SellerReviewReturnRefundTest extends IsolatedStorageTestCase
     {
         $f=$this->purchase();$r=app(ReturnRefundService::class)->submitForAdmin($f['buyer'],$f['item'],$this->data());
         $this->decide($f,$r)->assertForbidden();
-        $this->actingAs($f['admin'])->patchJson(route('admin.return-refunds.decide',$r),['decision'=>'APPROVED','reason'=>'Historical Admin review'])->assertOk();
+        $this->actingAs($f['admin'])->legacyAdminDecide($r,['decision'=>'APPROVED','reason'=>'Historical Admin review'])->assertOk();
         $this->assertTrue($r->fresh()->isAdminReview());$this->assertSame($f['admin']->id,(int)$r->fresh()->reviewed_by);
         $this->assertSame(['SUBMITTED','ADMIN_APPROVED'],$r->events()->orderBy('id')->pluck('action')->all());
     }
@@ -144,6 +148,26 @@ class SellerReviewReturnRefundTest extends IsolatedStorageTestCase
         $result=$this->actingAs($f['buyer'])->postJson(route('buyer.return-refunds.store',$f['item']),$this->data());
         if($seller){$result->assertCreated();$r=ReturnRefundRequest::sole();$this->decide($f,$r)->assertOk();$this->assertSame('SELLER_REVIEW',$r->workflow_mode);}
         else{$result->assertUnprocessable();$this->assertDatabaseCount('return_refund_requests',0);}
+    }
+
+    public function test_return_approval_authorizes_pickup_and_inspection_records_the_refund(): void
+    {
+        $f=$this->purchase(true);$before=$this->protectedSnapshot();$r=$this->submit($f,true,'RETURN');
+        $this->assertSame('RETURN',$r->type);$this->assertDatabaseCount('return_refund_workflows',1);
+        $this->decide($f,$r)->assertOk()->assertJsonPath('status','RETURN_AUTHORIZED');
+        $this->decide($f,$r)->assertOk();$this->decide($f,$r,'REJECTED')->assertUnprocessable();
+        $r->refresh();$this->assertSame('Return in progress',$r->statusLabel());$this->assertNull($r->reviewed_by);$this->assertNull($r->decided_at);
+        $this->assertSame(['SUBMITTED','RETURN_AUTHORIZED','RETURN_PICKUP_QUEUED'],$r->events()->orderBy('id')->pluck('action')->all());
+        $this->assertDatabaseCount('seller_wallet_entries',0);$this->assertDatabaseCount('return_refund_accounting',0);
+        $this->moveReturnToSeller($f,$r);
+        $this->actingAs($f['sellerUser'])->get(route('seller.return-refunds.show',$r))->assertOk()->assertSee('Record inspection and decide refund');
+        $this->post(route('seller.return-refunds.inspection',$r),['outcome'=>'DAMAGED','note'=>'Item arrived damaged as reported.'])->assertRedirect()->assertSessionHas('success','Inspection recorded. Refund approved.');
+        $r->refresh();$this->assertSame('ADMIN_APPROVED',$r->status);$this->assertSame('Approved by Seller',$r->statusLabel());$this->assertSame($f['sellerUser']->id,(int)$r->reviewed_by);$this->assertNotNull($r->decided_at);
+        $entry=SellerWalletEntry::sole();$this->assertSame(-17899,$entry->amount_minor);$this->assertSame($r->id,(int)$entry->return_refund_request_id);
+        $this->assertDatabaseHas('return_refund_accounting',['return_refund_request_id'=>$r->id,'refund_status'=>'REFUND_DUE','seller_adjustment_minor'=>17899]);
+        $this->assertSame(['INSPECTED','SELLER_APPROVED'],array_slice($r->events()->orderBy('id')->pluck('action')->all(),-2));
+        // DAMAGED approves the refund without restocking; purchase records stay untouched.
+        $this->assertSame($before,$this->protectedSnapshot());
     }
 
     public function test_migration_preserves_historical_modes_defaults_and_blocks_unsafe_rollback(): void

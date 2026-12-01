@@ -24,12 +24,13 @@ class ReturnRefundRequest extends Model {
         if ($this->isSellerReview()) return match ($this->status) {
             'ADMIN_APPROVED' => 'Approved by Seller',
             'ADMIN_REJECTED' => 'Rejected by Seller',
+            'RETURN_AUTHORIZED' => 'Return in progress',
             default => 'Pending Seller Review',
         };
         if ($this->isAdminReview()) return match ($this->status) {
             'ADMIN_APPROVED' => 'Approved — Contact Seller',
             'ADMIN_REJECTED' => 'Rejected',
-            default => 'Pending Admin Review',
+            default => 'Pending (historical review)',
         };
         return $this->status === 'ADMIN_APPROVED' ? 'Approved — Refund Due' : str_replace('_', ' ', $this->status);
     }

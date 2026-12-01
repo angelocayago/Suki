@@ -8,7 +8,10 @@ use App\Support\IdentityNormalizer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
+use App\Support\RoleHome;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Laravel\Socialite\Two\InvalidStateException;
 use Laravel\Socialite\Facades\Socialite;
 use Throwable;
 
@@ -18,6 +21,11 @@ class GoogleOAuthController extends Controller
     {
         $intent = $request->string('intent')->toString();
         abort_unless(in_array($intent, ['buyer', 'seller', 'logistics'], true), 404);
+        if (blank(config('services.google.client_id')) || blank(config('services.google.client_secret')) || blank(config('services.google.redirect'))) {
+            Log::error('Google OAuth is not configured: set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI.');
+
+            return redirect()->route('login')->withErrors(['login' => 'Google sign-in is not available right now. Please use your email and password.']);
+        }
         $request->session()->put('google_oauth_intent', $intent);
 
         return Socialite::driver('google')->redirect();
@@ -25,9 +33,32 @@ class GoogleOAuthController extends Controller
 
     public function callback(Request $request): RedirectResponse
     {
+        if ($request->filled('error')) {
+            // User pressed "Cancel" on Google's consent screen, or Google refused the request.
+            Log::info('Google OAuth returned an error.', ['error' => (string) $request->query('error')]);
+
+            return redirect()->route('login')->withErrors(['login' => 'Google sign-in was cancelled.']);
+        }
+
         try {
             $google = Socialite::driver('google')->user();
-        } catch (Throwable) {
+        } catch (InvalidStateException $exception) {
+            // Session cookie did not survive the round trip: APP_URL / GOOGLE_REDIRECT_URI host
+            // differs from the host the user started on, or the session expired.
+            Log::warning('Google OAuth state mismatch.', [
+                'callback_host' => $request->getHost(),
+                'configured_redirect_host' => parse_url((string) config('services.google.redirect'), PHP_URL_HOST),
+            ]);
+
+            return redirect()->route('login')->withErrors(['login' => 'Your Google sign-in session expired. Please try again from this page.']);
+        } catch (Throwable $exception) {
+            // Typically invalid_client / redirect_uri_mismatch / invalid_grant from Google's token endpoint.
+            Log::error('Google OAuth token exchange failed.', [
+                'exception' => $exception::class,
+                'message' => mb_substr($exception->getMessage(), 0, 500),
+                'configured_redirect' => config('services.google.redirect'),
+            ]);
+
             return redirect()->route('login')->withErrors(['login' => 'Google sign-in could not be completed. Please try again.']);
         }
 
@@ -88,7 +119,7 @@ class GoogleOAuthController extends Controller
         auth()->login($user, true);
         $request->session()->regenerate();
 
-        return redirect()->intended(route($user->isBuyer() ? 'buyer.home' : ($user->isSeller() ? 'seller.dashboard' : 'logistics.dashboard')));
+        return redirect()->intended(RoleHome::url($user));
     }
 
     private function beginOnboarding(Request $request, string $email, string $providerUserId, array $raw, ?int $resumeUserId = null): RedirectResponse

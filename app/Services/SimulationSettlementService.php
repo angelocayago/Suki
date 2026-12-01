@@ -160,11 +160,27 @@ final class SimulationSettlementService
 
     public function sellerDecision(ReturnRefundRequest $request, User $actor, string $decision, callable $native): ReturnRefundRequest
     {
+        // Only a request still awaiting the Seller can be moved to approval here.
+        return $this->sellerFinalization($request,$actor,$decision,$native,fn(ReturnRefundRequest $before)=>$before->status==='SUBMITTED');
+    }
+
+    /** Seller-review physical return: the inspection is the refund decision. */
+    public function sellerInspection(ReturnRefundRequest $request, User $actor, string $decision, callable $native): ReturnRefundRequest
+    {
+        return $this->sellerFinalization($request,$actor,$decision,$native,fn(ReturnRefundRequest $before)=>$before->status==='RETURN_AUTHORIZED'
+            && \App\Models\ReturnRefundWorkflow::where('return_refund_request_id',$before->id)->value('logistics_state')==='RECEIVED_BY_SELLER');
+    }
+
+    /** $pendingBefore must be true only when this call can move the request to
+     * ADMIN_APPROVED; it is evaluated under the Seller lock before $native runs.
+     */
+    private function sellerFinalization(ReturnRefundRequest $request, User $actor, string $decision, callable $native, callable $pendingBefore): ReturnRefundRequest
+    {
         // Hold the coordinator lock until the decision and optional credit commit.
         // Each existing operation still closes and validates its own mutex.
-        return DB::transaction(function () use ($request,$actor,$decision,$native) {
+        return DB::transaction(function () use ($request,$actor,$decision,$native,$pendingBefore) {
           $creditAuthority=null;
-          $result=$this->operation(function () use ($request,$actor,$decision,$native,&$creditAuthority) {
+          $result=$this->operation(function () use ($request,$actor,$decision,$native,$pendingBefore,&$creditAuthority) {
             $reference=ReturnRefundRequest::findOrFail($request->id);
             Seller::whereKey($reference->seller_id)->lockForUpdate()->firstOrFail();
             $book=DB::table('simulation_settlements')->where('seller_id',$reference->seller_id)->lockForUpdate()->first();
@@ -174,13 +190,14 @@ final class SimulationSettlementService
             $actor=User::findOrFail($actor->id);
             abort_unless($actor->isSeller() && $actor->status==='active' && !$actor->is_suspended && (int)Seller::findOrFail($book->seller_id)->user_id===(int)$actor->id,403);
             if ((int)$reference->seller_order_id!==(int)$book->seller_order_id || ($decision==='APPROVED' && (int)$book->issued_minor<1)) $this->invalid('A matching issued scenario is required before approval.');
+            $movesToApproval=(bool)$pendingBefore($reference);
             $result=$native();
             if ($result->status==='ADMIN_APPROVED') {
                 $this->allocatePending($book);
                 $this->event($book->id,'REFUND-'.$result->id,$actor->id);
                 // Replays never backfill old approvals. The credit service below
                 // revalidates the original graph and full exclusive reservation.
-                if ($reference->status==='SUBMITTED' && config('academic_wallet.seller_approval_credit_enabled')===true
+                if ($movesToApproval && config('academic_wallet.seller_approval_credit_enabled')===true
                     && config('suki_wallet.enabled')===true && config('suki_wallet.refund_credit_enabled')===true
                     && BuyerRefundFunding::whereKey($result->id)->where('status',BuyerRefundFunding::READY)->exists()) {
                     $creditAuthority=(int)$book->issued_by;

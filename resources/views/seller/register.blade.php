@@ -1105,7 +1105,10 @@
     <p class="text-xs text-gray-500 leading-relaxed">
 
         I confirm that the information provided is accurate and complete,
-        and I agree to the SUKI SHOP (<a href="{{ route('policies.show', 'terms-of-service') }}" target="_blank" rel="noopener" class="font-semibold text-[#1F6F5B] underline">Terms of Service</a> and <a href="{{ route('policies.show', 'privacy-policy') }}" target="_blank" rel="noopener" class="font-semibold text-[#1F6F5B] underline">Privacy Policy</a>).
+        and I agree to SUKI SHOP's
+        <a href="{{ route('policies.show', 'terms-of-service') }}" target="_blank" rel="noopener" class="font-medium text-[#1F6F5B] hover:underline">Terms of Service</a>
+        and
+        <a href="{{ route('policies.show', 'privacy-policy') }}" target="_blank" rel="noopener" class="font-medium text-[#1F6F5B] hover:underline">Privacy Policy</a>.
 
     </p>
 

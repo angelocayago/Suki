@@ -1024,7 +1024,10 @@
 
                             I confirm that the information and documents I provided
                             are accurate. I agree to the SUKI SHOP Rider terms,
-                            verification process, and application requirements (<a href="{{ route('policies.show', 'terms-of-service') }}" target="_blank" rel="noopener" class="font-semibold text-[#1F6F5B] underline">Terms of Service</a> and <a href="{{ route('policies.show', 'privacy-policy') }}" target="_blank" rel="noopener" class="font-semibold text-[#1F6F5B] underline">Privacy Policy</a>).
+                            verification process, and application requirements, and to the
+                            <a href="{{ route('policies.show', 'terms-of-service') }}" target="_blank" rel="noopener" class="font-medium text-[#1F6F5B] hover:underline">Terms of Service</a>
+                            and
+                            <a href="{{ route('policies.show', 'privacy-policy') }}" target="_blank" rel="noopener" class="font-medium text-[#1F6F5B] hover:underline">Privacy Policy</a>.
 
                         </span>
 

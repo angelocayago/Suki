@@ -159,47 +159,58 @@ class SellerManagementController extends Controller
 
         $categories = Category::query()
             ->where('is_active', true)
+            ->whereNull('parent_id')
             ->orderBy('position')
             ->orderBy('name')
             ->get();
+        $categoryRows = \App\Support\SellerCategorySchema::ready()
+            ? \Illuminate\Support\Facades\DB::table('category_seller')->where('seller_id', $seller->id)->get()->keyBy('category_id')
+            : collect();
+        $approvedRootIds = app(\App\Services\SellerCategoryService::class)->approvedRootIds($seller);
 
 
 
         return view(
             'admin.sellers.show',
-            compact('seller', 'categories')
+            compact('seller', 'categories', 'categoryRows', 'approvedRootIds')
         );
 
     }
 
-    public function updateAllowedCategories(Request $request, Seller $seller)
+    public function updateAllowedCategories(Request $request, Seller $seller, \App\Services\SellerCategoryRequestService $requests)
     {
+        $active = Rule::exists('categories', 'id')->where(fn ($query) => $query->where('is_active', true)->whereNull('parent_id'));
         $validated = $request->validate([
-            'categories' => ['nullable', 'array', 'max:1'],
-            'categories.*' => [
-                'integer',
-                'distinct',
-                Rule::exists('categories', 'id')->where(fn ($query) => $query->where('is_active', true)),
-            ],
+            // Original form posted categories[] with one value; still accepted.
+            'categories' => ['nullable', 'array', 'max:'.\App\Services\SellerCategoryRequestService::MAX_ROOTS],
+            'categories.*' => ['integer', 'distinct', $active],
+            'primary_category' => ['nullable', 'integer', $active],
+        ], [
+            'categories.*.exists' => 'Only active main categories can be assigned.',
+            'primary_category.exists' => 'Only active main categories can be assigned.',
         ]);
 
-        DB::transaction(function () use ($request, $seller, $validated) {
-            $now = now();
-            $assignments = collect($validated['categories'] ?? [])->mapWithKeys(fn ($categoryId) => [
-                (int) $categoryId => [
-                    'assigned_by' => $request->user()->id,
-                    'created_at' => $now,
-                    'updated_at' => $now,
-                ],
-            ])->all();
+        $extras = array_map('intval', $validated['categories'] ?? []);
+        $primary = isset($validated['primary_category']) ? (int) $validated['primary_category'] : ($extras[0] ?? null);
+        $requests->assign($seller, $primary, $extras, $request->user());
 
-            $seller->update([
-                'category_id' => array_key_first($assignments),
-            ]);
-            $seller->allowedCategories()->sync($assignments);
-        });
+        return back()->with('success', 'Seller categories updated.');
+    }
 
-        return back()->with('success', 'Seller assigned category updated.');
+    public function approveCategoryRequest(Request $request, Seller $seller, \App\Models\Category $category, \App\Services\SellerCategoryRequestService $requests)
+    {
+        $note = $request->validate(['note' => ['nullable', 'string', 'max:500']])['note'] ?? null;
+        $requests->approve($seller, (int) $category->id, $request->user(), $note);
+
+        return back()->with('success', "{$category->name} approved for {$seller->name}.");
+    }
+
+    public function rejectCategoryRequest(Request $request, Seller $seller, \App\Models\Category $category, \App\Services\SellerCategoryRequestService $requests)
+    {
+        $note = $request->validate(['note' => ['required', 'string', 'max:500']], ['note.required' => 'Give the seller a reason for declining.'])['note'];
+        $requests->reject($seller, (int) $category->id, $request->user(), $note);
+
+        return back()->with('success', "Request for {$category->name} declined.");
     }
 
 

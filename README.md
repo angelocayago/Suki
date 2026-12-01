@@ -1,59 +1,137 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# SUKI SHOP
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A Philippine multi-vendor marketplace with **Cash on Delivery** checkout, its own logistics network and rider app. One platform, six roles: **Buyer, Seller, Logistics (hub operator), Rider, Admin, Superadmin**.
 
-## About Laravel
+- `PROJECT_AUDIT.md`: what was found and what changed
+- `TEST_REPORT.md`: test results
+- `API_DOCUMENTATION.md`: endpoints, permissions, order state machine
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Technology stack
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+| Layer | Technology |
+|---|---|
+| Backend | Laravel 12 (PHP 8.2+, Docker image PHP 8.3 + Apache) |
+| Views | Blade, Alpine.js 3, Tailwind CSS 4 (via Vite 7), Lucide icons |
+| Database | PostgreSQL on Supabase (direct connection from Laravel). SQLite for tests |
+| Auth | Session login, Laravel Sanctum (mobile API), Laravel Socialite (Google), 6-digit email OTP, password reset |
+| Mail | Any SMTP (configured for Brevo) |
+| Maps | Leaflet 1.9.4 + OpenStreetMap tiles + OSRM routing (no API key needed) |
+| Hosting | Render, Docker (`Dockerfile`, port 10000) |
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Run it locally (Windows / PowerShell)
 
-## Learning Laravel
+Requirements: PHP 8.2+ with `pdo_pgsql`, `pdo_sqlite`, `gd`, `zip`, `intl`; Composer 2; Node 20+.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+```powershell
+# 1. Dependencies (node_modules and vendor are not in the ZIP)
+composer install
+npm install
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+# 2. Environment
+Copy-Item .env.example .env
+php artisan key:generate
+#    Then edit .env. See "Environment configuration" below.
 
-## Laravel Sponsors
+# 3. Database (local only). For a quick start use SQLite:
+#    in .env set DB_CONNECTION=sqlite and remove DB_HOST/DB_PORT/DB_DATABASE/DB_USERNAME/DB_PASSWORD
+New-Item -ItemType File database\database.sqlite -Force
+php artisan migrate
+php artisan db:seed                                   # roles + categories
+php artisan db:seed --class=TestAccountsSeeder        # buyer@test.com / seller@test.com / logistics@test.com / rider@test.com, password "password"
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+# 4. Run
+npm run build        # or: npm run dev (keep it running in a second terminal)
+php artisan serve
+```
+Open http://127.0.0.1:8000.
 
-### Premium Partners
+> If pages show no styling, delete `public/hot` (left behind by an interrupted `npm run dev`) or start `npm run dev`.
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+## Environment configuration
 
-## Contributing
+Copy `.env.example`. **Never commit `.env`.** Production values go in Render → *Environment*.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+| Variable | Notes |
+|---|---|
+| `APP_URL` | Exact public URL, e.g. `https://suki-shop.onrender.com` |
+| `APP_ENV=production`, `APP_DEBUG=false` | On Render |
+| `DB_CONNECTION=pgsql`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`, `DB_SSLMODE=require` | Supabase: *Project Settings → Database → Connection string*. The session pooler works with Laravel |
+| `SESSION_SECURE_COOKIE=true` | On Render (HTTPS) |
+| `MAIL_*` | See "Email" below |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | See "Google sign-in" below |
+| `MAP_TILE_URL`, `MAP_ROUTING_URL`, `MAP_ROUTING_ENABLED` | Optional. Defaults work without a key |
+| `SMS_DRIVER=http`, `SMS_API_URL`, `SMS_API_TOKEN` | Optional. Riders can verify by SMS. Buyers and sellers use email |
 
-## Code of Conduct
+### Email (registration codes, password reset)
+The code path works: a verification code is stored only after the SMTP server accepts the email. If emails don't arrive, the cause is configuration:
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+1. In Brevo, go to **Senders, Domains & Dedicated IPs** and verify the exact address in `MAIL_FROM_ADDRESS`. Brevo rejects or suppresses mail from unverified senders.
+2. Prefer a sender on a domain you own, authenticated with Brevo's SPF and DKIM records. A `@gmail.com` "From" address sent through Brevo often fails DMARC alignment and lands in spam.
+3. Set `MAIL_HOST=smtp-relay.brevo.com`, `MAIL_PORT=587`, `MAIL_USERNAME=<Brevo SMTP login>`, `MAIL_PASSWORD=<Brevo SMTP key>` (not your Brevo account password).
+4. Check delivery in Brevo under **Transactional → Logs**. Failures are also logged as `Verification code delivery failed` / `Password reset email delivery failed` in `storage/logs/laravel.log`.
+5. Local testing without SMTP: `MAIL_MAILER=log`. The code appears in the log file.
 
-## Security Vulnerabilities
+### Google sign-in
+1. Google Cloud Console → **APIs & Services → Credentials → OAuth client (Web application)**.
+2. **Authorized JavaScript origins:** `https://<your-render-domain>` (and `http://127.0.0.1:8000` for local).
+3. **Authorized redirect URIs:** `https://<your-render-domain>/auth/google/callback`. This must match `GOOGLE_REDIRECT_URI` exactly (scheme, host, no trailing slash).
+4. OAuth consent screen: while in *Testing*, only listed test users can sign in. Publish it, or add your testers.
+5. Start sign-in on the same host as `APP_URL`. Starting on another host loses the session cookie, which the app now logs as `Google OAuth state mismatch`. Token errors (`invalid_client`, `redirect_uri_mismatch`) are logged as `Google OAuth token exchange failed`.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+Google accounts are linked only when Google reports the email as verified. They are not sent a second verification email.
 
-## License
+### Maps
+No setup is needed. Tiles come from OpenStreetMap and routes from the public OSRM demo server. Both are fine for a school project or demo, but they are not meant for heavy production traffic. For that, set `MAP_TILE_URL` to a provider you have an account with (for example MapTiler raster tiles: `https://api.maptiler.com/maps/streets-v2/{z}/{x}/{y}.png?key=YOUR_KEY`) and point `MAP_ROUTING_URL` at your own OSRM. If routing is unavailable, the map shows a clearly labelled straight-line guide.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Database and migrations (production safety)
+
+**Render does not run migrations.** The Docker `CMD` only starts Apache. This release adds two migrations. Both are **additive only**: new nullable columns and one new table, with nothing dropped or rewritten.
+
+| Migration | Adds |
+|---|---|
+| `2026_12_01_000001_add_approval_state_to_category_seller_table` | approval columns on `category_seller` (multi-category sellers) |
+| `2026_12_01_000002_add_delivery_tracking_coordinates` | pins on `addresses`, delivery pin snapshot on `orders`, table `shipment_location_pings` |
+
+The new code also works **before** these migrations run. The features stay off until the schema exists, then switch on within 5 minutes (or right away after `php artisan cache:clear`).
+
+Safe procedure (run from your PC, pointing `.env` at Supabase):
+```powershell
+# 1. Back up first: Supabase Dashboard → Database → Backups, or:
+#    pg_dump "<Supabase connection string>" -Fc -f suki-backup-YYYYMMDD.dump
+php artisan migrate:status          # confirm only the two 2026_12_01_* migrations are Pending
+php artisan migrate --pretend       # review the SQL
+php artisan migrate --force         # apply
+```
+Never run `migrate:fresh`, `db:wipe`, or `migrate:rollback` against production.
+
+## Testing
+
+```powershell
+npm run build                                # required once: views under test need public/build/manifest.json
+.\scripts\run-tests.ps1                      # full PHP suite (sets up the temp dirs the tests need)
+.\scripts\run-tests.ps1 --filter AuthHardeningTest
+node --test "tests/JavaScript/*.test.cjs"    # JavaScript tests (Node 22+ needs the file pattern)
+```
+On macOS/Linux use `scripts/run-tests.sh`. Plain `php artisan test` reports about 100 false failures because many suites require disposable storage directories. Use the script.
+
+## Deploying to Render
+
+The existing setup is unchanged: Render builds the `Dockerfile` (Node stage runs `npm ci && npm run build`, then PHP 8.3 + Apache on port 10000).
+
+1. Review the changes, then commit them yourself, staging exact paths (see `CHANGED_FILES.txt`).
+2. Add or verify the environment variables above in Render.
+3. Push to the branch Render deploys. Then, if you want the new features, apply the migrations as described above.
+4. Optional: `php artisan route:cache` now works (it used to fail because of duplicate route names).
+
+## Project structure (main parts)
+
+```
+app/Http/Controllers/{Admin,Auth,Buyer,Seller,Logistics,Rider,Api,Messaging}
+app/Services          business logic (checkout, order workflow, returns, wallet, tracking…)
+app/Support           presenters and helpers (RoleHome, DeliveryMapPresenter, SchemaFlags…)
+routes/web.php        web routes (large; mostly closures)
+routes/api_v1.php     mobile buyer API (names prefixed api.v1.)
+resources/views       Blade views per role
+public/css/suki-system.css, public/js/suki-delivery-map.js   shared UI layer and delivery map (served directly, no build step)
+tests/Feature, tests/JavaScript
+```

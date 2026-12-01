@@ -15,7 +15,7 @@ class PhaseTwoAdminSellerUxTest extends TestCase
     public function test_admin_logout_clears_authentication_and_protects_admin_routes(): void
     {
         $admin = $this->user('admin');
-        $this->actingAs($admin)->post(route('admin.logout'))->assertRedirect(route('login'));
+        $this->actingAs($admin)->post(route('admin.logout'))->assertRedirect(route('admin.login'));
         $this->assertGuest();
         $this->get(route('admin.dashboard'))->assertRedirect(route('login'));
     }

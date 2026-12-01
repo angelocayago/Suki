@@ -1,0 +1,173 @@
+/*
+ * SUKI SHOP — shared system layer (typography, focus, motion, loading states)
+ * ---------------------------------------------------------------------------
+ * Loaded after the Vite bundle in every layout. Everything sits in cascade
+ * layers so Tailwind utility classes on a page still win (utilities > components > base).
+ *
+ * Identity kept: forest/leaf greens, mint, Poppins headings.
+ * Change: body copy uses Source Sans 3 (humanist, easier to read at 14–16px
+ * than Poppins). One warm accent (mango) is reserved for money/attention.
+ */
+@layer base {
+    :root {
+        --suki-forest: #173F35;
+        --suki-leaf: #1F6F5B;
+        --suki-leaf-deep: #155244;
+        --suki-mint: #DDF3EC;
+        --suki-canvas: #F8FAF8;
+        --suki-mango: #F5B841;
+        --suki-mango-ink: #8A5A12;
+        --suki-text: #1C2B25;
+        --suki-text-muted: #5B6B64;
+
+        --suki-font-display: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+        --suki-font-body: 'Source Sans 3', 'Segoe UI', ui-sans-serif, system-ui, sans-serif;
+
+        /* Type scale, ratio 1.25 from a 16px body. */
+        --suki-step--1: .8rem;
+        --suki-step-0: 1rem;
+        --suki-step-1: 1.25rem;
+        --suki-step-2: 1.5625rem;
+        --suki-step-3: 1.953rem;
+        --suki-step-4: 2.441rem;
+
+        --suki-ease-out: cubic-bezier(.2, .8, .2, 1);
+        --suki-focus: 0 0 0 3px #fff, 0 0 0 5px #2F8A70;
+    }
+
+    body {
+        font-family: var(--suki-font-body);
+        font-size: var(--suki-step-0);
+        line-height: 1.55;
+        color: var(--suki-text);
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+    }
+
+    h1, h2, h3, h4 {
+        font-family: var(--suki-font-display);
+        letter-spacing: -.01em;
+        line-height: 1.2;
+        text-wrap: balance;
+    }
+
+    p, li { text-wrap: pretty; }
+
+    /* Prices and counts line up in tables and summaries. */
+    .tabular, td, [data-money] { font-variant-numeric: tabular-nums; }
+
+    button, [role="button"], .suki-btn { font-family: var(--suki-font-display); }
+
+    /* One visible, consistent keyboard focus everywhere. */
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+        outline: none;
+        box-shadow: var(--suki-focus);
+        border-radius: 6px;
+    }
+
+    @media (max-width: 640px) {
+        body { font-size: .975rem; }
+    }
+}
+
+@layer components {
+    /* Single orchestrated page entrance: the main content settles in once. */
+    @keyframes suki-settle { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    [data-suki-main] { animation: suki-settle .32s var(--suki-ease-out) both; }
+
+    /* Flash messages answer an action, so they announce themselves. */
+    @keyframes suki-flash-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    [role="status"].suki-flash, .auth-success, .seller-inbox-success { animation: suki-flash-in .24s var(--suki-ease-out) both; }
+
+    /* Skeleton loaders (x-ui.skeleton). */
+    .suki-skeleton {
+        display: block;
+        border-radius: 8px;
+        background: linear-gradient(90deg, #EAF0EC 0%, #F5F8F6 50%, #EAF0EC 100%) 0 0 / 200% 100%;
+        animation: suki-shimmer 1.4s linear infinite;
+    }
+    @keyframes suki-shimmer { to { background-position: -200% 0; } }
+
+    /* Order/return status steps: the newly reached step pulses once. */
+    @keyframes suki-step-reached { 0% { box-shadow: 0 0 0 0 rgba(31, 111, 91, .45); } 100% { box-shadow: 0 0 0 10px rgba(31, 111, 91, 0); } }
+    [data-step-current] { animation: suki-step-reached 1s ease-out 1; }
+
+    /* Money is the one place the warm accent appears. */
+    .suki-money-due { color: var(--suki-mango-ink); background: #FEF6E4; border-radius: 8px; padding: .15rem .45rem; font-weight: 700; }
+}
+
+/* Auth page additions. Unlayered on purpose: auth pages load auth.css (unlayered)
+   without Tailwind, and unlayered rules would otherwise override layered ones. */
+.auth-success {
+    margin-top: 24px;
+    padding: 14px 16px;
+    border: 1px solid #bbe5cf;
+    border-radius: 12px;
+    background: var(--soft-green);
+    color: var(--suki-green-hover);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.auth-link-inline {
+    color: var(--suki-green);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.auth-link-inline:hover,
+.auth-link-inline:focus-visible {
+    text-decoration: underline;
+}
+
+.auth-hint {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.auth-google {
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    padding: 13px 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #fff;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.auth-google:hover,
+.auth-google:focus-visible {
+    border-color: var(--suki-green);
+    box-shadow: 0 6px 18px rgba(8, 105, 79, .12);
+    transform: translateY(-1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .auth-google { transition: none; }
+    .auth-google:hover, .auth-google:focus-visible { transform: none; }
+}
+
+.auth-bottom { margin-top: 4px; }
+
+@media (max-width: 600px) {
+    /* The "Back to SUKI SHOP" link overlapped the eyebrow label on phones. */
+    .public-auth-simple .auth-form-side { padding-top: 76px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    @layer components {
+        [data-suki-main], [role="status"].suki-flash, .auth-success, .seller-inbox-success, [data-step-current] { animation: none; }
+        .suki-skeleton { animation: none; }
+    }
+    html:focus-within { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

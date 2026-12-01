@@ -28,31 +28,18 @@
             @forelse($return->events as $event)<li><strong>{{ $statuses[$event->action] ?? str_replace('_', ' ', $event->action) }}</strong><time datetime="{{ $event->created_at?->toIso8601String() }}">{{ $event->created_at?->timezone('Asia/Manila')->format('M j, Y · g:i A') ?? 'Date unavailable' }} PHT</time></li>@empty<li class="rr-muted">No recorded status history.</li>@endforelse
         </ol></section>
     </div><div class="rr-detail-side">
-        <section class="rr-card"><h2>Seller recommendation</h2><p class="rr-muted">Your recommendation helps Admin review this request. Admin makes the final decision.</p>
+        <section class="rr-card"><h2>Seller recommendation</h2><p class="rr-muted">This older request was created under a previous review process and is now read-only. Contact SUKI support through Complaints if you need help.</p>
             @if($errors->any())<div class="rr-feedback" role="alert">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
             @if($return->seller_recommendation)<div class="rr-divider"><strong>{{ $return->seller_recommendation === 'APPROVE' ? 'Recommend approval' : 'Recommend rejection' }}</strong><p class="rr-preserve">{{ $return->seller_note }}</p><small class="rr-muted">{{ $return->seller_responded_at?->timezone('Asia/Manila')->format('M j, Y · g:i A') }} PHT</small></div>@endif
-            @if($return->status === 'SUBMITTED')
-                <form id="rrRecommendation" method="POST" action="{{ route('seller.return-refunds.respond', $return) }}" class="rr-recommendation">
-                    @csrf @method('PATCH')
-                    <fieldset @disabled(!$ready)>
-                    <label for="rrRecommendationValue">Recommendation <span aria-hidden="true">*</span></label><select id="rrRecommendationValue" name="recommendation" required><option value="APPROVE" @selected(old('recommendation') === 'APPROVE')>Confirm willingness to proceed</option><option value="REJECT" @selected(old('recommendation') === 'REJECT')>Dispute/Decline</option></select>
-                    <label for="rrNote">Explanation <span aria-hidden="true">*</span></label><textarea id="rrNote" name="note" required maxlength="5000" rows="4" placeholder="Explain your recommendation for Admin review.">{{ old('note') }}</textarea>
-                    <p id="rrSubmitStatus" role="status" aria-live="polite" hidden></p><div id="rrSubmitError" class="rr-feedback" role="alert" hidden></div>
-                    <button id="rrSubmit" class="rr-button" type="submit">Review recommendation</button>
-                    <noscript><p>Submitting records your recommendation for Admin review.</p><label><input type="checkbox" required> I confirm this recommendation.</label></noscript>
-                    </fieldset>
-                </form>
-                <dialog id="rrConfirm" class="rr-confirm" aria-labelledby="rrConfirmTitle" aria-describedby="rrConfirmDescription"><h2 id="rrConfirmTitle">Submit recommendation?</h2><p id="rrConfirmDescription">This records your recommendation for Admin review. It cannot be submitted again.</p><strong id="rrConfirmChoice"></strong><div class="rr-actions"><button type="button" id="rrCancel" class="rr-button rr-secondary">Go back</button><button type="button" id="rrConfirmSubmit" class="rr-button">Submit recommendation</button></div></dialog>
-            @elseif(!$return->seller_recommendation)<p class="rr-muted rr-divider">No seller recommendation was submitted. This request is no longer awaiting your response.</p>@endif
+            @if(!$return->seller_recommendation)<p class="rr-muted rr-divider">No seller recommendation was submitted.</p>@endif
         </section>
         <section class="rr-card"><h2>Admin decision</h2>
             @if($return->admin_decision)<p><span class="rr-badge rr-status-{{ strtolower($return->status) }}">{{ $return->admin_decision === 'APPROVED' ? 'Approved — Refund Due' : 'Rejected by Admin' }}</span></p><p class="rr-preserve">{{ $return->admin_reason }}</p><small class="rr-muted">{{ $return->decided_at?->timezone('Asia/Manila')->format('M j, Y · g:i A') }} PHT</small>
                 @if($return->admin_decision === 'APPROVED')<div class="rr-divider"><span class="rr-eyebrow">Buyer refund due</span><strong class="rr-money">{{ $return->refund_minor !== null ? '₱'.number_format($return->refund_minor / 100, 2) : 'Unavailable' }}</strong><p class="rr-muted">Approval records an amount due. It does not confirm payment to the buyer.</p></div>@endif
-            @else<p class="rr-muted">Awaiting Admin decision.</p>@endif
+            @else<p class="rr-muted">No decision recorded.</p>@endif
         </section>
     </div></div>
 </div>
-@include('seller.returns.script')
 @include('partials.return-journey')
 @endif
 @endsection

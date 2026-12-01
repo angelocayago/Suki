@@ -120,17 +120,55 @@ class User extends Authenticatable
             return true;
         }
 
-        // New role system may not exist yet in production.
-        if (
-            ! Schema::hasTable('roles') ||
-            ! Schema::hasTable('role_user')
-        ) {
-            return false;
+        return in_array($role, $this->pivotRoleNames(), true);
+    }
+
+    /** @var array<int, string>|null Pivot role names, loaded once per model instance. */
+    private ?array $pivotRoleNamesCache = null;
+
+    /**
+     * Role names from the roles/role_user pivot. Cached per instance so a
+     * request that checks several roles costs one query instead of three
+     * round-trips per check (two schema lookups + one exists()).
+     */
+    public function pivotRoleNames(): array
+    {
+        if ($this->pivotRoleNamesCache !== null) {
+            return $this->pivotRoleNamesCache;
+        }
+        if (! $this->exists) {
+            return [];
+        }
+        $available = \App\Support\SchemaFlags::has('pivot-roles', fn () => Schema::hasTable('roles') && Schema::hasTable('role_user'));
+        if (! $available) {
+            return $this->pivotRoleNamesCache = [];
         }
 
-        return $this->roles()
-            ->where('roles.name', $role)
-            ->exists();
+        return $this->pivotRoleNamesCache = $this->relationLoaded('roles')
+            ? $this->roles->pluck('name')->all()
+            : $this->roles()->pluck('roles.name')->all();
+    }
+
+    /** Clear cached role names after roles are attached/detached on this instance. */
+    public function forgetCachedRoles(): static
+    {
+        $this->pivotRoleNamesCache = null;
+        $this->unsetRelation('roles');
+
+        return $this;
+    }
+
+    public function refresh()
+    {
+        $this->pivotRoleNamesCache = null;
+
+        return parent::refresh();
+    }
+
+    /** Test/support hook: re-check whether pivot role tables exist. */
+    public static function resetPivotRoleAvailability(): void
+    {
+        \App\Support\SchemaFlags::forget();
     }
 
     public function hasAnyRole(array $roles): bool

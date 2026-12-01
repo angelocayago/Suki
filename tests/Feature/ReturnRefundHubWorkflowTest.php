@@ -10,6 +10,7 @@ use Tests\Support\IsolatedStorageTestCase;
 
 class ReturnRefundHubWorkflowTest extends IsolatedStorageTestCase
 {
+    use \Tests\Support\LegacyReturnRefundActions;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -46,7 +47,7 @@ class ReturnRefundHubWorkflowTest extends IsolatedStorageTestCase
 
     private function authorize(array $f): ReturnRefundWorkflow
     {
-        $this->actingAs($f['admin'])->patch(route('admin.return-refunds.authorize-return', $f['return']), ['reason' => 'Physical item inspection is required.'])->assertSessionHasNoErrors();
+        $this->actingAs($f['admin'])->legacyAdminAuthorizeReturn($f['return'],['reason' => 'Physical item inspection is required.'])->assertOk();
         return ReturnRefundWorkflow::where('return_refund_request_id', $f['return']->id)->firstOrFail();
     }
 

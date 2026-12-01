@@ -55,12 +55,27 @@ class ParticipantComplaintController extends Controller
 
         $order->load(['sellerOrders.seller', 'sellerOrders.items.product']);
 
+        // Optional display-only prefill (e.g. from a rejected return/refund). Each
+        // value is kept only if it belongs to this order; submission is validated as usual.
+        $prefill = [];
+        $prefillOrder = $order->sellerOrders->firstWhere('id', (int) $request->query('seller_order_id'));
+        if ($prefillOrder) {
+            $prefill['seller_order_id'] = (string) $prefillOrder->id;
+            if ($prefillOrder->items->pluck('product_id')->contains((int) $request->query('product_id'))) {
+                $prefill['product_id'] = (string) (int) $request->query('product_id');
+            }
+        }
+        if ($category = \App\Enums\ComplaintCategory::tryFrom((string) $request->query('category'))) {
+            $prefill['category'] = $category->value;
+        }
+
         return view('complaints.create', [
             'contextType' => 'buyer',
             'order' => $order,
             'sellerOrder' => null,
             'sellerOrders' => $order->sellerOrders,
             'products' => collect(),
+            'prefill' => $prefill,
         ]);
     }
 

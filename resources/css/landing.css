@@ -20,7 +20,7 @@ html {
 body {
     background: #ffffff;
     color: #111814;
-    font-family: Inter, Arial, Helvetica, sans-serif;
+    font-family: 'Source Sans 3', 'Segoe UI', Arial, sans-serif;
     overflow-x: hidden;
 }
 
@@ -3630,10 +3630,7 @@ body {
     margin-top: 10px;
     max-width: 780px;
     color: #13231b;
-    font-family:
-        Georgia,
-        "Times New Roman",
-        serif;
+    font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif;
     font-size: clamp(34px, 4vw, 52px);
     font-weight: 600;
     letter-spacing: -.045em;
@@ -3730,10 +3727,7 @@ body {
 
 .community-copy h2 {
     color: #14231b;
-    font-family:
-        Georgia,
-        "Times New Roman",
-        serif;
+    font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif;
     font-size: clamp(25px, 2.6vw, 36px);
     letter-spacing: -.035em;
 }

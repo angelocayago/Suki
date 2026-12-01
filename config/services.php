@@ -49,6 +49,16 @@ return [
         'redirect' => env('GOOGLE_REDIRECT_URI'),
     ],
 
+    // Delivery maps (Leaflet). Defaults need no API key: OpenStreetMap tiles and
+    // the public OSRM demo router. For production traffic, point these at a
+    // provider you have an agreement with (e.g. MapTiler raster tiles, self-hosted OSRM).
+    'maps' => [
+        'tile_url' => env('MAP_TILE_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
+        'tile_attribution' => env('MAP_TILE_ATTRIBUTION', '&copy; OpenStreetMap contributors'),
+        'routing_enabled' => (bool) env('MAP_ROUTING_ENABLED', true),
+        'routing_url' => env('MAP_ROUTING_URL', 'https://router.project-osrm.org/route/v1/driving'),
+    ],
+
     'maptiler' => [
         // A full MapTiler-compatible style URL. Keep keys in .env, never in source.
         'style_url' => env('MAPTILER_STYLE_URL'),

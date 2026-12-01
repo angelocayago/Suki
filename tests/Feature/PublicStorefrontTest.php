@@ -44,7 +44,7 @@ class PublicStorefrontTest extends TestCase
         $product=$this->product();
         $product->images()->create(['path'=>'products/basket.png','position'=>0]);
         $page=$this->page()->assertOk()->assertSee('River &amp; Reed',false)->assertSee('Everyday goods, thoughtfully chosen.')
-            ->assertSee('Home essentials')->assertSee('Approved store')->assertSee('?125.50')->assertSee('In stock')
+            ->assertSee('Home essentials')->assertSee('Approved store')->assertSee('₱125.50')->assertSee('In stock')
             ->assertSee(asset('storage/seller-store-assets/banner.png'),false)->assertSee(asset('storage/seller-store-assets/logo.png'),false)
             ->assertSee(route('buyer.product',$product->slug),false)->assertSee(route('login'),false)->assertSee('Sign in to chat with seller')
             ->assertSee('rel="canonical" href="'.route('buyer.stores.show',$this->shop).'"',false)->assertSee('data-url="'.route('buyer.stores.show',$this->shop).'"',false);
@@ -96,7 +96,7 @@ class PublicStorefrontTest extends TestCase
         $product->variants()->create(['sku'=>'VAR-2','name'=>'Large','price_minor'=>800,'stock'=>2,'is_active'=>true]);
         $product->variants()->create(['sku'=>'VAR-3','name'=>'Hidden','price_minor'=>1,'stock'=>4,'is_active'=>false]);
         $gone=$product->variants()->create(['sku'=>'VAR-4','name'=>'Deleted','price_minor'=>2,'stock'=>4,'is_active'=>true]);$gone->delete();
-        $page=$this->page()->assertOk()->assertSee('From')->assertSee('?4.00')->assertSee('2 variants')->assertDontSee('?0.01')->assertDontSee('SALE');
+        $page=$this->page()->assertOk()->assertSee('From')->assertSee('₱4.00')->assertSee('2 variants')->assertDontSee('₱0.01')->assertDontSee('SALE');
         $this->assertEquals(400,$page->viewData('products')->first()->storefront_price);
     }
 

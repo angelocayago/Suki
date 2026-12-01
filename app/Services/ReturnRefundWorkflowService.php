@@ -55,6 +55,7 @@ class ReturnRefundWorkflowService
         foreach(['line1','barangay','city','province','city_municipality_code','barangay_code'] as $field) if (!filled($address->$field)) return null;
         return implode(', ',array_filter([$address->recipient,$address->line1,$address->barangay,$address->city,$address->province,$address->postal_code]));
     }
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function submit(User $buyer, OrderItem $item, array $data): ReturnRefundRequest
     {
         $this->requireAvailable();
@@ -147,8 +148,34 @@ class ReturnRefundWorkflowService
         return DB::transaction(function()use($request,$actor,$note){if(!$this->hubSchemaReadyForAuthorization())throw ValidationException::withMessages(['request'=>'Return hub workflow is unavailable pending migration rollout.']);$r=ReturnRefundRequest::lockForUpdate()->findOrFail($request->id);$w=ReturnRefundWorkflow::where('return_refund_request_id',$r->id)->lockForUpdate()->firstOrFail();$seller=Seller::findOrFail($r->seller_id);abort_unless($actor->isSeller() && $actor->status==='active'&&!$actor->is_suspended&&(int)$seller->user_id===(int)$actor->id,403);if($w->logistics_state==='RECEIVED_BY_SELLER')return $w;if($r->status!=='RETURN_AUTHORIZED'||!in_array($w->logistics_state,['IN_TRANSIT_TO_SELLER','DELIVERED_TO_SELLER'],true))throw ValidationException::withMessages(['state'=>'Return must be delivered to the seller before seller receipt.']);$w->update(['logistics_state'=>'RECEIVED_BY_SELLER','seller_received_at'=>now(),'seller_received_by'=>$actor->id]);ReturnRefundEvent::create(['return_refund_request_id'=>$r->id,'actor_id'=>$actor->id,'action'=>'RECEIVED_BY_SELLER','data'=>['from'=>'DELIVERED_TO_SELLER','to'=>'RECEIVED_BY_SELLER','note'=>trim((string)$note)]]);return $w->fresh();});
     }
 
+    public const INSPECTION_OUTCOMES = ['RESTOCKABLE','DAMAGED','INCOMPLETE','WRONG_ITEM','REJECTED_UNDER_POLICY'];
+    /** For SELLER_REVIEW returns these outcomes approve the refund; the rest reject it. */
+    public const APPROVING_OUTCOMES = ['RESTOCKABLE','DAMAGED'];
+
     public function inspect(ReturnRefundRequest $request, User $actor, string $outcome, string $note): ReturnRefundWorkflow
     {
-        return DB::transaction(function()use($request,$actor,$outcome,$note){if(!$this->hubSchemaReadyForAuthorization())throw ValidationException::withMessages(['request'=>'Return hub workflow is unavailable pending migration rollout.']);$r=ReturnRefundRequest::lockForUpdate()->findOrFail($request->id);$w=ReturnRefundWorkflow::where('return_refund_request_id',$r->id)->lockForUpdate()->firstOrFail();$seller=Seller::findOrFail($r->seller_id);abort_unless($actor->isSeller() && $actor->status==='active'&&!$actor->is_suspended&&(int)$seller->user_id===(int)$actor->id,403);if(!in_array($outcome,['RESTOCKABLE','DAMAGED','INCOMPLETE','WRONG_ITEM','REJECTED_UNDER_POLICY'],true)||!filled($note))throw ValidationException::withMessages(['inspection'=>'A valid inspection outcome and note are required.']);if($w->logistics_state==='INSPECTED')return $w;if($r->status!=='RETURN_AUTHORIZED'||$w->logistics_state!=='RECEIVED_BY_SELLER')throw ValidationException::withMessages(['state'=>'Seller receipt is required before inspection.']);if($outcome==='RESTOCKABLE'&&!$w->stock_restored){ $item=OrderItem::lockForUpdate()->findOrFail($r->order_item_id);$variant=ProductVariant::withTrashed()->lockForUpdate()->findOrFail($item->product_variant_id);$variant->increment('stock',(int)$r->quantity);$w->stock_restored=true;$w->stock_restored_at=now();}$w->fill(['logistics_state'=>'INSPECTED','inspection_result'=>$outcome,'inspection_note'=>$note,'inspected_by'=>$actor->id,'inspected_at'=>now()])->save();ReturnRefundEvent::create(['return_refund_request_id'=>$r->id,'actor_id'=>$actor->id,'action'=>'INSPECTED','data'=>['from'=>'RECEIVED_BY_SELLER','to'=>'INSPECTED','outcome'=>$outcome,'note'=>$note,'stock_restored'=>$w->stock_restored]]);return $w->fresh();});
+        // Seller-review inspection is also the refund decision and must run under
+        // the purchase locks and simulation coordinator of ReturnRefundService.
+        if (ReturnRefundRequest::findOrFail($request->id)->isSellerReview()) {
+            app(ReturnRefundService::class)->sellerInspect($request,$actor,$outcome,$note);
+            return ReturnRefundWorkflow::where('return_refund_request_id',$request->id)->firstOrFail();
+        }
+        return $this->inspectWithoutDecision($request,$actor,$outcome,$note);
+    }
+
+    /** Historical/non-Seller-review modes: record inspection only, no financial decision. */
+    public function inspectWithoutDecision(ReturnRefundRequest $request, User $actor, string $outcome, string $note): ReturnRefundWorkflow
+    {
+        return DB::transaction(function()use($request,$actor,$outcome,$note){if(!$this->hubSchemaReadyForAuthorization())throw ValidationException::withMessages(['request'=>'Return hub workflow is unavailable pending migration rollout.']);$r=ReturnRefundRequest::lockForUpdate()->findOrFail($request->id);$w=ReturnRefundWorkflow::where('return_refund_request_id',$r->id)->lockForUpdate()->firstOrFail();$seller=Seller::findOrFail($r->seller_id);abort_unless($actor->isSeller() && $actor->status==='active'&&!$actor->is_suspended&&(int)$seller->user_id===(int)$actor->id,403);if(!in_array($outcome,self::INSPECTION_OUTCOMES,true)||!filled($note))throw ValidationException::withMessages(['inspection'=>'A valid inspection outcome and note are required.']);if($w->logistics_state==='INSPECTED')return $w;if($r->status!=='RETURN_AUTHORIZED'||$w->logistics_state!=='RECEIVED_BY_SELLER')throw ValidationException::withMessages(['state'=>'Seller receipt is required before inspection.']);$this->recordInspection($r,$w,$actor,$outcome,$note);return $w->fresh();});
+    }
+
+    /** Caller holds the request and workflow locks and has authorized the Seller.
+     * Restocks only RESTOCKABLE, at most once per request.
+     */
+    public function recordInspection(ReturnRefundRequest $r, ReturnRefundWorkflow $w, User $actor, string $outcome, string $note): void
+    {
+        if($outcome==='RESTOCKABLE'&&!$w->stock_restored){ $item=OrderItem::lockForUpdate()->findOrFail($r->order_item_id);$variant=ProductVariant::withTrashed()->lockForUpdate()->findOrFail($item->product_variant_id);$variant->increment('stock',(int)$r->quantity);$w->stock_restored=true;$w->stock_restored_at=now();}
+        $w->fill(['logistics_state'=>'INSPECTED','inspection_result'=>$outcome,'inspection_note'=>$note,'inspected_by'=>$actor->id,'inspected_at'=>now()])->save();
+        ReturnRefundEvent::create(['return_refund_request_id'=>$r->id,'actor_id'=>$actor->id,'action'=>'INSPECTED','data'=>['from'=>'RECEIVED_BY_SELLER','to'=>'INSPECTED','outcome'=>$outcome,'note'=>$note,'stock_restored'=>$w->stock_restored]]);
     }
 }

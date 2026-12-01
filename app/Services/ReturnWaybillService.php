@@ -14,21 +14,29 @@ class ReturnWaybillService
     {
         $r->loadMissing(['item','sellerOrder.seller','order']);
         $so=$r->sellerOrder;$item=$r->item;$order=$r->order;$seller=$so?->seller;
-        if(!$r->isSellerReview() || $r->status!=='ADMIN_APPROVED' || $r->seller_recommendation!=='APPROVE'
-            || $r->admin_decision || !$r->decided_at || !$r->seller_responded_at || !filled($r->seller_note)
-            || !$so || !$item || !$order || !$seller || (int)$r->reviewed_by!==(int)$seller->user_id
+        // Physical returns only: printable once the owning Seller authorized the
+        // return, and still reprintable after the inspection approved the refund.
+        if(!$r->isSellerReview() || $r->type!=='RETURN' || !in_array($r->status,['RETURN_AUTHORIZED','ADMIN_APPROVED'],true) || $r->seller_recommendation!=='APPROVE'
+            || $r->admin_decision || !$r->seller_responded_at || !filled($r->seller_note)
+            || !$so || !$item || !$order || !$seller
             || (int)$r->seller_id!==(int)$seller->id || (int)$item->seller_id!==(int)$seller->user_id
             || (int)$item->seller_order_id!==(int)$so->id || (int)$item->order_id!==(int)$order->id
             || (int)$so->order_id!==(int)$order->id || (int)$r->buyer_id!==(int)$order->buyer_id
             || (int)$r->quantity<1 || (int)$r->quantity!==(int)$item->quantity)return false;
-        $final=$r->events()->whereIn('action',['SELLER_APPROVED','SELLER_REJECTED','ADMIN_APPROVED','ADMIN_REJECTED'])->get();
-        return $final->count()===1 && $final->first()->action==='SELLER_APPROVED' && (int)$final->first()->actor_id===(int)$seller->user_id;
+        $events=$r->events()->whereIn('action',['RETURN_AUTHORIZED','SELLER_APPROVED','SELLER_REJECTED','ADMIN_APPROVED','ADMIN_REJECTED'])->get();
+        $authorized=$events->where('action','RETURN_AUTHORIZED');$final=$events->where('action','!=','RETURN_AUTHORIZED');
+        if($authorized->contains(fn($e)=>(int)$e->actor_id!==(int)$seller->user_id) || $authorized->count()>1)return false;
+        if($r->status==='RETURN_AUTHORIZED')return $authorized->count()===1 && $final->isEmpty();
+        // ADMIN_APPROVED: the owning Seller's single final approval. A pre-merge
+        // direct approval has no RETURN_AUTHORIZED event and stays reprintable.
+        return $r->decided_at && (int)$r->reviewed_by===(int)$seller->user_id
+            && $final->count()===1 && $final->first()->action==='SELLER_APPROVED' && (int)$final->first()->actor_id===(int)$seller->user_id;
     }
 
     public function authorize(User $buyer,ReturnRefundRequest $r): void
     {
         abort_unless($buyer->isBuyer() && (int)$r->buyer_id===(int)$buyer->id,404);
-        if(!$this->canPrint($r))$this->invalid('A return waybill is available only after the owning Seller approves this request.');
+        if(!$this->canPrint($r))$this->invalid('A return waybill is available only after the owning Seller authorizes the physical return.');
     }
 
     private function schemaReady(): void

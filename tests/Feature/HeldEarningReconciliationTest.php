@@ -19,7 +19,7 @@ class HeldEarningReconciliationTest extends IsolatedStorageTestCase
         config(['returns.backend_enabled'=>false,'returns.admin_review_enabled'=>true]);
         $item ??= $f['items']->first();
         $method=$seller?'submitForSeller':'submitForAdmin';
-        return app(ReturnRefundService::class)->$method($f['buyer'],$item,['type'=>'RETURN','quantity'=>$item->quantity,'reason'=>'Damaged','description'=>'Simplified review with virtual wallet accounting.']);
+        return app(ReturnRefundService::class)->$method($f['buyer'],$item,['type'=>$seller?'REFUND':'RETURN','quantity'=>$item->quantity,'reason'=>'Damaged','description'=>'Simplified review with virtual wallet accounting.']);
     }
 
     private function simplifiedDecision(ReturnRefundRequest $r,array $f,string $reason): void
@@ -142,10 +142,13 @@ class HeldEarningReconciliationTest extends IsolatedStorageTestCase
     private function settle(array $f,bool $throughService): void
     {
         $svc=app(CodRemittanceService::class);$liability=RiderCodRemittance::sole();$provider=$f['rider']->logisticsProvider;
-        $svc->submitRider($liability,$f['rider']->user);$svc->reviewRider($liability,$provider->owner,'ACCEPTED',null);
-        $batch=$svc->submitLogistics($provider->owner,[$liability->id],null);
-        if($throughService)$svc->reviewLogistics($batch,$f['admin'],'ACCEPTED',null);
-        else $batch->update(['status'=>'ACCEPTED','accepted_minor'=>$batch->expected_minor,'reviewed_by'=>$f['admin']->id,'reviewed_at'=>now()]);
+        $svc->submitRider($liability,$f['rider']->user);$svc->reviewRider($liability,$provider->owner,'VERIFIED',null);
+        // Canonical merged COD flow: submitLogistics creates the VERIFIED hub batch and
+        // runs earning reconciliation itself; there is no Admin acceptance step.
+        if($throughService){$batch=$svc->submitLogistics($provider->owner,[$liability->id],null);$this->assertSame('VERIFIED',$batch->fresh()->status);return;}
+        // Same VERIFIED batch rows, but reconciliation has not run yet (fixture-only state).
+        $liability->refresh();$batch=\App\Models\LogisticsCodRemittance::create(['logistics_provider_id'=>$provider->id,'logistics_hub_id'=>$liability->logistics_hub_id,'expected_minor'=>$liability->accepted_minor,'submitted_minor'=>$liability->accepted_minor,'accepted_minor'=>$liability->accepted_minor,'status'=>'VERIFIED','submitted_at'=>now(),'reviewed_at'=>now(),'reviewed_by'=>$provider->owner->id]);
+        \App\Models\LogisticsCodRemittanceItem::create(['logistics_cod_remittance_id'=>$batch->id,'rider_cod_remittance_id'=>$liability->id,'amount_minor'=>$liability->accepted_minor]);
     }
 
     private function request(array $f,?OrderItem $item=null): ReturnRefundRequest
@@ -392,7 +395,7 @@ class HeldEarningReconciliationTest extends IsolatedStorageTestCase
         $this->settle($f,true);
         app(\App\Services\Admin\ComplaintService::class)->dismiss($complaint,$f['admin'],'Resolved');
         $this->assertSame('DISMISSED',$complaint->fresh()->status->value);
-        $this->assertSame('ACCEPTED',\App\Models\LogisticsCodRemittance::sole()->status);
+        $this->assertSame('VERIFIED',\App\Models\LogisticsCodRemittance::sole()->status);
         $this->assertEquals(json_decode($before,true),$f['source']->fresh()->toArray()+['return_refund_request_id'=>null,'source_wallet_entry_id'=>null]);
         $this->assertSame(36004,$this->assertAdminMatchesWallet($f)['seller_held_minor']);
         $this->actingAs($f['seller']->owner)->get(route('seller.wallet'))->assertOk()->assertSee('financial schema review and migration');
@@ -450,11 +453,20 @@ class HeldEarningReconciliationTest extends IsolatedStorageTestCase
         $f=$this->completed(false);$complaint=$this->complaint($f);
         config(['returns.backend_enabled'=>false,'returns.earning_release_enabled'=>false]);
         $this->settle($f,true);app(\App\Services\Admin\ComplaintService::class)->dismiss($complaint,$f['admin'],'Resolved');
-        $this->assertSame('ACCEPTED',\App\Models\LogisticsCodRemittance::sole()->status);
+        $this->assertSame('VERIFIED',\App\Models\LogisticsCodRemittance::sole()->status);
         $this->assertSame(0,SellerWalletEntry::where('type','EARNING_RELEASE')->count());
         $this->assertSame(0,DB::table('notification_outbox')->where('title','COD reconciliation complete')->count());
         $this->assertSame(36004,$this->assertAdminMatchesWallet($f)['seller_held_minor']);
         config(['returns.earning_release_enabled'=>true]);
         $this->assertSame('RELEASED',app(SellerWalletService::class)->reconcileSellerOrderResult($f['so'])['status']);
+    }
+public function test_seller_rejection_releases_eligible_held_earning_while_an_active_request_still_blocks(): void
+    {
+        $f=$this->completed();$r=$this->adminRequest($f,null,true);$wallet=app(SellerWalletService::class);
+        // An active Seller-review request still blocks the release.
+        $this->assertSame('NO_RELEASE',$wallet->reconcileSellerOrderResult($f['so'])['status']);$this->assertSame(0,SellerWalletEntry::where('type','EARNING_RELEASE')->count());
+        app(ReturnRefundService::class)->sellerDecide($r,$f['seller']->owner,'REJECTED','Outside the return policy.');
+        $this->assertSame('ADMIN_REJECTED',$r->fresh()->status);
+        $this->assertSame(1,SellerWalletEntry::where('type','EARNING_RELEASE')->count());$this->assertSame(0,SellerWalletEntry::where('type','REFUND_ADJUSTMENT')->count());
     }
 }

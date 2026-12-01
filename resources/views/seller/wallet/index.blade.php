@@ -33,7 +33,7 @@
                 <tr><td>{{ \App\Support\ManilaTime::format($entry->created_at) }} PHT</td>
                     <td>{{ ['SALE_EARNING'=>'Order earning','EARNING_RELEASE'=>'Earning release','REFUND_ADJUSTMENT'=>'Approved refund adjustment'][$entry->type] ?? str_replace('_',' ', $entry->type) }}</td>
                     <td>{{ $entry->reference }}@if($entry->refundRequest)<a class="block" href="{{ route('seller.return-refunds.show',$entry->refundRequest) }}">Request RR-{{ $entry->refundRequest->id }} · {{ $entry->refundRequest->item?->product_name }} · {{ $entry->refundRequest->item?->variant_name }} · Qty {{ $entry->refundRequest->quantity }}</a>@endif</td>
-                    <td>{{ $entry->status }}</td><td>&#8369;{{ $money($entry->amount_minor) }}</td></tr>
+                    <td><span class="inline-flex flex-wrap items-center gap-1.5"><x-ui.status-badge :status="$entry->status" size="sm" /><code class="rounded bg-[#F6F9F7] px-1 text-[10px] text-[#52635B]">{{ $entry->status }}</code></span></td><td>&#8369;{{ $money($entry->amount_minor) }}</td></tr>
             @empty<tr><td colspan="5">No wallet transactions yet.</td></tr>@endforelse
             </tbody></table>
         </div>

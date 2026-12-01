@@ -8,13 +8,17 @@ const source = fs.readFileSync(path.join(__dirname,'../../resources/views/buyer/
 function harness({hidden = false, initial = {}, url = '/tracking-data'} = {}) {
     const requests = [], timers = new Map(), handlers = {}, documentHandlers = {};
     let nextTimer = 0;
-    const nodes = Object.fromEntries(['tracking-map','tracking-updated','tracking-error','tracking-status','tracking-location-state','package-tracking'].map(id => [id, {
+    const nodes = Object.fromEntries(['tracking-map','tracking-updated','tracking-error','tracking-status','tracking-location-state','package-tracking','tracking-live','tracking-meta'].map(id => [id, {
         textContent:'', hidden:true, innerHTML:'', children:[], details:[{open:false,dataset:{trackingActivity:'TRACK-A'}}], contains:()=>false,
         replaceChildren(){this.children=[];}, append(...items){this.children.push(...items);}, querySelectorAll(){return this.details;}
     }]));
     const document = {hidden, activeElement:null, getElementById:id=>nodes[id], createElement:tag=>({tag}), addEventListener:(type,fn)=>documentHandlers[type]=fn};
     const window = {addEventListener:(type,fn)=>handlers[type]=fn, matchMedia:()=>({matches:true})};
-    const sandbox = {document,window,Intl,Date,console,fetch:()=>new Promise((resolve,reject)=>requests.push({resolve,reject})),
+    const mapUpdates = [];
+    // Recording stand-in for public/js/suki-delivery-map.js (covered by delivery-map.test.cjs).
+    function SukiDeliveryMap(element, options) { this.element = element; this.options = options; }
+    SukiDeliveryMap.prototype.update = function (payload) { mapUpdates.push(payload); };
+    const sandbox = {document,window,Intl,Date,console,SukiDeliveryMap,fetch:()=>new Promise((resolve,reject)=>requests.push({resolve,reject})),
         setTimeout(fn,delay){timers.set(++nextTimer,{fn,delay});return nextTimer;},clearTimeout:id=>timers.delete(id)};
     const initialData = {status:'OUT_FOR_DELIVERY',status_label:'Out for delivery',terminal:false,latitude:null,longitude:null,updated_at:null,...initial};
     const script = source.replace(/const trackingUrl = .*?;/,`const trackingUrl = ${JSON.stringify(url)};`)
@@ -26,7 +30,7 @@ function harness({hidden = false, initial = {}, url = '/tracking-data'} = {}) {
         requests.at(-1).resolve({status,ok:status>=200&&status<300,json:async()=>({status:'OUT_FOR_DELIVERY',status_label:'Out for delivery',trackable:true,latitude:null,longitude:null,updated_at:null,...data})});await settle();
     }
     async function tick() { const timer = [...timers.values()][0];assert.ok(timer);timers.clear();timer.fn();await settle(); }
-    return {nodes,document,window,handlers,documentHandlers,requests,timers,respond,tick,settle};
+    return {nodes,document,window,handlers,documentHandlers,requests,timers,respond,tick,settle,mapUpdates};
 }
 
 test('terminal responses stop polling without coordinates, including focus and visibility resumes', async()=>{
@@ -69,14 +73,15 @@ test('401 and 419 stop with exact session-expired feedback; 403/404 do not poll 
 });
 
 test('locations use semantic Manila time and always identify a reported, possibly stale position',async()=>{
-    const h=harness();await h.respond({latitude:14.5,longitude:121.2,updated_at:'2026-11-06T16:05:00Z'});
-    assert.match(h.nodes['tracking-map'].textContent,/Last reported rider location/);
+    const mapPayload={active:true,rider:{lat:14.5,lng:121.2,live:false,age_seconds:600},trail:[],destination:null};
+    const h=harness();await h.respond({latitude:14.5,longitude:121.2,updated_at:'2026-11-06T16:05:00Z',map:mapPayload});
+    assert.deepEqual(h.mapUpdates.at(-1),mapPayload,'server map payload is passed through unchanged');
     const time=h.nodes['tracking-updated'].children[1];
     assert.equal(time.tag,'time');assert.equal(time.dateTime,'2026-11-06T16:05:00.000Z');
     assert.match(time.textContent,/Nov 7, 2026/);assert.match(time.textContent,/12:05 AM PHT/);
     await h.tick();await h.respond({latitude:null,longitude:null,updated_at:null});
     assert.equal(h.nodes['tracking-updated'].textContent,'Location time not recorded.');
-    assert.match(h.nodes['tracking-location-state'].textContent,/last reported positions/);
+    assert.match(h.nodes['tracking-location-state'].textContent,/only when the rider’s phone reports a new GPS position/);
 });
 
 test('missing shipments do not fetch and malformed polling data is handled as a recoverable error',async()=>{

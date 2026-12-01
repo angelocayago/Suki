@@ -18,6 +18,10 @@
         'resources/js/landing.js'
     ])
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('css/suki-system.css') }}?v={{ @filemtime(public_path('css/suki-system.css')) }}">
 </head>
 
 
@@ -816,8 +820,8 @@
 
             <div>
                 <h3>Help</h3>
-                <a href="{{ route('buyer.shop') }}">Shipping & Delivery</a>
-                <a href="{{ route('policies.show', 'terms-of-service') }}">Returns & Refunds</a>
+                <a href="{{ route('policies.show', 'shipping-policy') }}">Shipping & Delivery</a>
+                <a href="{{ route('policies.show', 'returns-refund-policy') }}">Returns & Refunds</a>
                 <a href="{{ route('policies.show', 'privacy-policy') }}">Privacy</a>
             </div>
 

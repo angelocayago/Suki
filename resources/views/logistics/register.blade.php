@@ -719,7 +719,10 @@
 
                             I confirm that the information and documents provided
                             are accurate and I agree to the SUKI SHOP Logistics
-                            verification requirements and platform policies (<a href="{{ route('policies.show', 'terms-of-service') }}" target="_blank" rel="noopener" class="font-semibold text-[#1F6F5B] underline">Terms of Service</a> and <a href="{{ route('policies.show', 'privacy-policy') }}" target="_blank" rel="noopener" class="font-semibold text-[#1F6F5B] underline">Privacy Policy</a>).
+                            verification requirements, the
+                            <a href="{{ route('policies.show', 'terms-of-service') }}" target="_blank" rel="noopener" class="font-medium text-[#1F6F5B] hover:underline">Terms of Service</a>
+                            and the
+                            <a href="{{ route('policies.show', 'privacy-policy') }}" target="_blank" rel="noopener" class="font-medium text-[#1F6F5B] hover:underline">Privacy Policy</a>.
 
                         </span>
 

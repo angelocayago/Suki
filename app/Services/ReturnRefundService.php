@@ -161,11 +161,13 @@ class ReturnRefundService
         return max(0,(int)$so->subtotal_minor - (int)$so->commission_minor - (int)$so->items->sum('seller_funded_discount_minor'));
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function submit(User $buyer, OrderItem $item, array $data): ReturnRefundRequest
     {
         return $this->submitPurchase($buyer, $item, $data, ReturnRefundRequest::FINANCIAL);
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function submitForAdmin(User $buyer, OrderItem $item, array $data): ReturnRefundRequest
     {
         if (!app(ReturnRefundWorkflowService::class)->available(ReturnRefundRequest::ADMIN_REVIEW)
@@ -217,6 +219,7 @@ class ReturnRefundService
         return $calculation;
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function sellerRespond(ReturnRefundRequest $request, User $seller, array $data): ReturnRefundRequest
     {
         return DB::transaction(function () use ($request,$seller,$data) {
@@ -232,16 +235,19 @@ class ReturnRefundService
         },3);
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function requestMoreEvidence(ReturnRefundRequest $request, User $admin, string $reason): ReturnRefundRequest
     {
         return $this->recordAdminReviewAction($request, $admin, 'EVIDENCE_REQUESTED', $reason);
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function escalate(ReturnRefundRequest $request, User $admin, string $reason): ReturnRefundRequest
     {
         return $this->recordAdminReviewAction($request, $admin, 'ESCALATED', $reason);
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function authorizePhysicalReturn(ReturnRefundRequest $request, User $admin, string $reason): ReturnRefundRequest
     {
         abort_unless($admin->isAdmin() && $admin->status === 'active' && ! $admin->is_suspended, 403);
@@ -279,6 +285,7 @@ class ReturnRefundService
         },3);
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     private function recordAdminReviewAction(ReturnRefundRequest $request, User $admin, string $action, string $reason): ReturnRefundRequest
     {
         abort_unless($admin->isAdmin() && $admin->status === 'active' && ! $admin->is_suspended, 403);
@@ -308,6 +315,7 @@ class ReturnRefundService
         }, 3);
     }
 
+    /** Legacy: no longer reachable from any route; Seller-review is the only active return/refund decision path. */
     public function decide(ReturnRefundRequest $request, User $admin, string $decision, string $reason): ReturnRefundRequest
     {
         abort_unless($admin->isAdmin() && $admin->status === 'active' && !$admin->is_suspended,403);
@@ -389,14 +397,32 @@ class ReturnRefundService
                 if ($r->status!=='ADMIN_'.$decision) $this->invalid('decision','A conflicting final decision cannot replace the recorded decision.');
                 return $r;
             }
+            // A physical return already authorized by this Seller is an idempotent
+            // approval replay; its refund is decided at inspection, never here.
+            if ($r->status==='RETURN_AUTHORIZED' && $r->type==='RETURN') {
+                if ($decision!=='APPROVED') $this->invalid('decision','An authorized physical return is decided at inspection, not by a new Seller decision.');
+                return $r;
+            }
             if (!app(ReturnRefundWorkflowService::class)->available(ReturnRefundRequest::SELLER_REVIEW)) $this->invalid('request','Seller review is unavailable until activation and schema readiness are verified.');
             if ($r->status!=='SUBMITTED') $this->invalid('request','Request cannot be finalized.');
             if ($decision === 'REJECTED') {
                 $r->fill(['status'=>'ADMIN_REJECTED','seller_recommendation'=>'REJECT','seller_note'=>trim($reason),'seller_responded_at'=>now(),'reviewed_by'=>$actor->id,'decided_at'=>now()])->save();
                 $this->event($r,$actor,'SELLER_REJECTED');
+                // A closed request no longer blocks the Seller's eligible held earning (pre-merge behavior).
+                app(SellerWalletService::class)->reconcileSellerOrderResult($so);
                 return $r->fresh();
             }
-            if ($r->type !== 'RETURN') $this->invalid('decision','A refund-only request requires the authorized financial review workflow.');
+            if ($r->type === 'REFUND') {
+                // Refund only: the Seller approval is the refund decision (pre-merge behavior).
+                $quote=$this->validatePurchase($item,$so,$shipment);
+                if ((int)$r->quantity!==(int)$item->quantity) $this->invalid('quantity','The request must match the full purchased quantity.');
+                $this->recordRefundAdjustment($r,$so,$quote);
+                $r->fill(['status'=>'ADMIN_APPROVED','seller_recommendation'=>'APPROVE','seller_note'=>trim($reason),'seller_responded_at'=>now(),'reviewed_by'=>$actor->id,'decided_at'=>now()])->save();
+                $this->event($r,$actor,'SELLER_APPROVED');
+                $this->afterSellerRefundApproval($r,$so,$actor,'Seller approved the refund. Approval does not confirm payment; use Chat to coordinate.');
+                return $r->fresh();
+            }
+            if ($r->type !== 'RETURN') $this->invalid('type','Unsupported request type. Contact support.');
             if (!app(ReturnRefundWorkflowService::class)->hubSchemaReadyForAuthorization()) $this->invalid('request','Physical return routing is unavailable pending migration rollout.');
             $workflow=ReturnRefundWorkflow::where('return_refund_request_id',$r->id)->lockForUpdate()->first();
             $hub=$shipment?->destinationHub;
@@ -406,9 +432,81 @@ class ReturnRefundService
             $workflow->update(['logistics_provider_id'=>$shipment->logistics_provider_id,'return_hub_id'=>$hub->id,'return_reference'=>$reference,'logistics_state'=>'FOR_PICKUP','virtual_shipping_fee_minor'=>(int)config('returns.virtual_return_shipping_fee_minor',0)]);
             $this->event($r,$actor,'RETURN_AUTHORIZED');
             ReturnRefundEvent::create(['return_refund_request_id'=>$r->id,'actor_id'=>$actor->id,'action'=>'RETURN_PICKUP_QUEUED','data'=>['return_reference'=>$reference,'hub_id'=>$hub->id]]);
-            foreach ([$r->buyer_id,$actor->id] as $recipient) app(DomainNotificationService::class)->afterCommit($recipient,'Physical return authorized','Logistics will arrange return pickup. No refund payment has been recorded.',['return_refund_request_id'=>$r->id]);
+            foreach ([$r->buyer_id,$actor->id] as $recipient) app(DomainNotificationService::class)->afterCommit($recipient,'Physical return authorized','Logistics will arrange return pickup. The refund is decided when the Seller inspects the returned item.',['return_refund_request_id'=>$r->id]);
             return $r->fresh();
         },3);
+    }
+
+    /** Seller-review RETURN: inspection of the received item is the refund decision.
+     * Other modes keep the inspection-only behavior of ReturnRefundWorkflowService.
+     */
+    public function sellerInspect(ReturnRefundRequest $request, User $actor, string $outcome, string $note): ReturnRefundRequest
+    {
+        $reference=ReturnRefundRequest::findOrFail($request->id);
+        if (!$reference->isSellerReview()) {
+            app(ReturnRefundWorkflowService::class)->inspectWithoutDecision($reference,$actor,$outcome,$note);
+            return $reference->fresh();
+        }
+        if (!in_array($outcome,ReturnRefundWorkflowService::INSPECTION_OUTCOMES,true) || !filled($note)) $this->invalid('inspection','A valid inspection outcome and note are required.');
+        $decision=in_array($outcome,ReturnRefundWorkflowService::APPROVING_OUTCOMES,true) ? 'APPROVED' : 'REJECTED';
+        app(SimulationRefundApprovalGuard::class)->assertMode(SellerOrder::findOrFail($reference->seller_order_id),$reference->workflow_mode ?? ReturnRefundRequest::FINANCIAL);
+        $simulation=app(SimulationSettlementService::class);
+        return $simulation->installed()
+            ? $simulation->sellerInspection($request,$actor,$decision,fn()=>$this->sellerInspectNative($request,$actor,$outcome,$note))
+            : $this->sellerInspectNative($request,$actor,$outcome,$note);
+    }
+
+    private function sellerInspectNative(ReturnRefundRequest $request, User $actor, string $outcome, string $note): ReturnRefundRequest
+    {
+        abort_unless($actor->isSeller() && $actor->status === 'active' && !$actor->is_suspended,403);
+        $approves=in_array($outcome,ReturnRefundWorkflowService::APPROVING_OUTCOMES,true);
+        $note=trim($note);
+        return DB::transaction(function()use($request,$actor,$outcome,$note,$approves){
+            // Same lock order as sellerDecideNative: purchase graph, request, workflow.
+            $reference=ReturnRefundRequest::findOrFail($request->id);
+            [$item,$so,$shipment]=$this->lockedPurchase($reference->order_item_id);
+            $r=ReturnRefundRequest::lockForUpdate()->findOrFail($request->id);
+            abort_unless((int)$so->seller->user_id===(int)$actor->id && (int)$r->seller_id===(int)$so->seller_id,404);
+            abort_unless($r->isSellerReview(),403);
+            if ((int)$r->order_id!==(int)$so->order_id || (int)$r->seller_order_id!==(int)$so->id || (int)$r->buyer_id!==(int)$so->order->buyer_id) $this->invalid('request','Request ownership linkage is inconsistent.');
+            if ($r->type!=='RETURN') $this->invalid('request','Only a physical return can be inspected.');
+            $workflows=app(ReturnRefundWorkflowService::class);
+            if (!$workflows->hubSchemaReadyForAuthorization()) $this->invalid('request','Return hub workflow is unavailable pending migration rollout.');
+            $w=ReturnRefundWorkflow::where('return_refund_request_id',$r->id)->lockForUpdate()->first();
+            if (!$w) $this->invalid('request','The physical return workflow is missing; contact support.');
+            $final=$approves ? 'ADMIN_APPROVED' : 'ADMIN_REJECTED';
+            if ($w->logistics_state==='INSPECTED' || in_array($r->status,['ADMIN_APPROVED','ADMIN_REJECTED'],true)) {
+                if ($w->logistics_state==='INSPECTED' && $w->inspection_result===$outcome && $r->status===$final) return $r;
+                $this->invalid('inspection','A conflicting inspection outcome cannot replace the recorded decision.');
+            }
+            if ($r->status!=='RETURN_AUTHORIZED' || $w->logistics_state!=='RECEIVED_BY_SELLER') $this->invalid('state','Seller receipt is required before inspection.');
+            if (!$workflows->available(ReturnRefundRequest::SELLER_REVIEW)) $this->invalid('request','Seller review is unavailable until activation and schema readiness are verified.');
+            if ($approves) {
+                $quote=$this->validatePurchase($item,$so,$shipment);
+                if ((int)$r->quantity!==(int)$item->quantity) $this->invalid('quantity','The request must match the full purchased quantity.');
+                $this->recordRefundAdjustment($r,$so,$quote);
+            }
+            $workflows->recordInspection($r,$w,$actor,$outcome,$note);
+            if ($approves) {
+                $r->fill(['status'=>'ADMIN_APPROVED','seller_recommendation'=>'APPROVE','reviewed_by'=>$actor->id,'decided_at'=>now()])->save();
+                $this->event($r,$actor,'SELLER_APPROVED');
+                $this->afterSellerRefundApproval($r,$so,$actor,'Seller inspected the returned item and approved the refund. Approval does not confirm payment.');
+            } else {
+                $r->fill(['status'=>'ADMIN_REJECTED','seller_recommendation'=>'REJECT','reviewed_by'=>$actor->id,'decided_at'=>now()])->save();
+                ReturnRefundEvent::create(['return_refund_request_id'=>$r->id,'actor_id'=>$actor->id,'action'=>'SELLER_REJECTED','data'=>['inspection_result'=>$outcome,'note'=>$note]]);
+                app(SellerWalletService::class)->reconcileSellerOrderResult($so);
+                app(DomainNotificationService::class)->afterCommit($r->buyer_id,'Return/refund decision','Seller inspection rejected the refund: '.$note,['return_refund_request_id'=>$r->id]);
+            }
+            return $r->fresh();
+        },3);
+    }
+
+    /** Shared tail of every Seller refund approval; caller holds all locks. */
+    private function afterSellerRefundApproval(ReturnRefundRequest $r, SellerOrder $so, User $actor, string $message): void
+    {
+        app(BuyerRefundFundingService::class)->recordPending($r,$actor);
+        app(SellerWalletService::class)->reconcileSellerOrderResult($so);
+        foreach ([$r->buyer_id,$actor->id] as $recipient) app(DomainNotificationService::class)->afterCommit($recipient,'Return/refund decision',$message,['return_refund_request_id'=>$r->id]);
     }
 
     /** All review modes share the same request-scoped obligation, not a payment. */
