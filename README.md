@@ -92,9 +92,11 @@ No setup is needed. Tiles come from OpenStreetMap and routes from the public OSR
 | `2026_12_01_000001_add_approval_state_to_category_seller_table` | approval columns on `category_seller` (multi-category sellers) |
 | `2026_12_01_000002_add_delivery_tracking_coordinates` | pins on `addresses`, delivery pin snapshot on `orders`, table `shipment_location_pings` |
 
-The new code also works **before** these migrations run. The features stay off until the schema exists, then switch on within 5 minutes (or right away after `php artisan cache:clear`).
+**Status: applied to production.** The pending migrations, including both `2026_12_01_*` migrations above, were applied to Supabase with `php artisan migrate --force` on 2026-12-01. As of 2026-12-02, `php artisan migrate:status` shows every migration as Ran, with none Pending. Multi-category sellers and delivery-map pins are now live.
 
-Safe procedure (run from your PC, pointing `.env` at Supabase):
+The code also works on a database without these migrations: the features stay off until the schema exists, then switch on within 5 minutes (or right away after `php artisan cache:clear`).
+
+For future migrations, use the same safe procedure (run from your PC, pointing `.env` at Supabase):
 ```powershell
 # 1. Back up first: Supabase Dashboard → Database → Backups, or:
 #    pg_dump "<Supabase connection string>" -Fc -f suki-backup-YYYYMMDD.dump

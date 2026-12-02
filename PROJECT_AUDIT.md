@@ -129,7 +129,7 @@ _Audit date: 2026-12-01. Status: **audit complete, fixes applied** (see §6). No
 
 1. **Brevo:** verify the sender address (ideally your own domain with SPF/DKIM). This is the most likely cause of missing registration emails.
 2. **Google Cloud:** redirect URI `https://<render-domain>/auth/google/callback`, matching `GOOGLE_REDIRECT_URI` exactly; consent screen published or testers added.
-3. **Supabase:** back up, then `php artisan migrate` for the two additive migrations, which turns on multi-category and map features.
+3. ~~**Supabase:** back up, then `php artisan migrate` for the two additive migrations, which turns on multi-category and map features.~~ **Done:** applied to Supabase with `php artisan migrate --force` on 2026-12-01. As of 2026-12-02, `php artisan migrate:status` shows every migration as Ran, including both `2026_12_01_*` migrations. Multi-category sellers and delivery-map pins are live in production.
 4. **Render env:** `SESSION_SECURE_COOKIE=true`, `APP_URL`, `DB_SSLMODE=require`; optional `MAP_*`.
 5. Run `npm install && npm run build` locally and click through each portal.
 6. Decide the 2 cart/wishlist behaviours listed in TEST_REPORT §3.

@@ -119,7 +119,7 @@ No JavaScript errors were reported on any of these pages.
 | `npm run build` | **Verified afterwards on the owner's Windows laptop: build succeeded (Vite, 29.7 s).** | — |
 | Real email delivery (Brevo) | No SMTP credentials used; tests use a fake mailer | Register a test buyer, then check Brevo → Transactional → Logs |
 | Real Google OAuth | Needs your Google Cloud client | Follow README "Google sign-in", then try both intents |
-| Migrations on Supabase Postgres | Production DB not touched (by design). Both migrations ran cleanly on SQLite | `php artisan migrate --pretend` against Supabase, then apply after a backup |
+| Migrations on Supabase Postgres | **Applied 2026-12-01** with `php artisan migrate --force`. **Verified 2026-12-02 with `php artisan migrate:status`** (read-only): every migration shows Ran, including both `2026_12_01_*` migrations; none Pending | Click through seller categories and the rider/buyer maps on the live site |
 | Map tiles, routing, phone GPS | Sandbox has no internet or GPS | Open `/rider/shipments/{id}/map` on a phone and tap **Start sharing**; watch the buyer tracking page |
 | `scripts/run-tests.ps1` | No PowerShell in the sandbox (the bash version was run) | Run it once on Windows |
 | Logistics/admin/buyer dashboards after the typography change | Only the pages above were screenshotted | Click through each portal after `npm run build` |
